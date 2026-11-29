@@ -293,7 +293,7 @@
   {
     "name": "list_orders",
     "title": "List Orders",
-    "description": "List trading orders. Filter by status, symbol, side, or strategy.",
+    "description": "List trading orders. Filter by status, symbol, side, strategy, or client_order_id. After an unknown submission outcome, use the original client_order_id to reconcile; an empty or incomplete result does not prove the order was never submitted.",
     "annotations": {
       "readOnlyHint": true,
       "destructiveHint": false,

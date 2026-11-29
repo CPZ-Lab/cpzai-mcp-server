@@ -162,12 +162,14 @@ export function registerTools(server: McpServer, req: Request) {
 
   server.registerTool('list_orders', {
     title: 'List Orders',
-    description: 'List trading orders. Filter by status, symbol, side, or strategy.',
+    description: 'List trading orders. Filter by status, symbol, side, strategy, or client_order_id. After an unknown submission outcome, use the original client_order_id to reconcile; an empty or incomplete result does not prove the order was never submitted.',
     inputSchema: z.object({
       status: z.string().optional(),
       symbol: symbol.optional(),
       side: z.string().optional().describe('buy or sell'),
       strategy_id: identifier.optional(),
+      client_order_id: z.string().trim().min(1).max(50).regex(/^[A-Za-z0-9._:-]+$/).optional()
+        .describe('The exact caller-supplied order identity to reconcile after an unknown outcome.'),
       limit: pageLimit,
       offset: pageOffset,
     }),
@@ -178,6 +180,7 @@ export function registerTools(server: McpServer, req: Request) {
     if (args.symbol) query.symbol = args.symbol;
     if (args.side) query.side = args.side;
     if (args.strategy_id) query.strategy_id = args.strategy_id;
+    if (args.client_order_id) query.client_order_id = args.client_order_id;
     if (args.limit) query.limit = String(args.limit);
     if (args.offset) query.offset = String(args.offset);
     const result = await callRestApi({ method: 'GET', path: '/orders', query, ...creds });
@@ -198,7 +201,7 @@ export function registerTools(server: McpServer, req: Request) {
       stop_price: z.number().finite().positive().optional().describe('Trigger price; required for stop and stop_limit orders. Broker support varies.'),
       time_in_force: z.literal('day').optional().describe('Day orders only; other durations are not consistently supported by all routes'),
       client_order_id: z.string().trim().min(1).max(50).regex(/^[A-Za-z0-9._:-]+$/).optional()
-        .describe('Your idempotency key (max 50 characters). Resending it after a timeout returns the first order instead of placing a second. One is generated for Saxo Bank, tastytrade and Kalshi orders when omitted.'),
+        .describe('Your order identity (max 50 characters). End-to-end retry deduplication is not guaranteed. Set it before submitting so it is known even if the call times out. Do not resubmit after an unknown outcome: reconcile with list_orders using this client_order_id and the broker first. A gateway-assigned identity may be unavailable if its reply is lost.'),
       position_effect: z.enum(['open', 'close']).optional()
         .describe('Options on tastytrade: "open" confirms a sell-to-open (writing an option). A sell of an option the account does not hold is refused without it.'),
     }),
