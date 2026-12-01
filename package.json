@@ -1,6 +1,6 @@
 {
   "name": "@cpzai/mcp-server",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "CPZAI MCP server — AI agent access to quantitative trading strategies, backtests, multi-broker order routing, portfolios, and risk analytics.",
   "license": "MIT",
   "homepage": "https://ai.cpz-lab.com",
@@ -30,7 +30,8 @@
     "dev": "tsx src/index.ts",
     "test": "vitest run",
     "test:watch": "vitest",
-    "export:catalog": "tsx scripts/export-tool-catalog.ts"
+    "export:catalog": "tsx scripts/export-tool-catalog.ts",
+    "build:brand": "node scripts/build-brand-assets.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "^2.0.0",

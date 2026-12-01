@@ -109,7 +109,7 @@ export function registerTools(server: McpServer, req: Request) {
       python_code: z.string().optional().describe('Python code for the strategy'),
       status: z.string().optional().describe('e.g. draft, active'),
     }),
-    annotations: { readOnlyHint: false },
+    annotations: { readOnlyHint: false, destructiveHint: true },
   }, async (args) => {
     const result = await callRestApi({ method: 'POST', path: '/strategies', body: args, ...creds });
     return formatResult(result);
@@ -126,7 +126,7 @@ export function registerTools(server: McpServer, req: Request) {
       python_code: z.string().optional(),
       status: z.string().optional(),
     }),
-    annotations: { readOnlyHint: false },
+    annotations: { readOnlyHint: false, destructiveHint: true },
   }, async (args) => {
     const { id, ...body } = args;
     if (Object.keys(body).length === 0) return invalidArguments('Provide at least one strategy field to update');
@@ -205,7 +205,7 @@ export function registerTools(server: McpServer, req: Request) {
       position_effect: z.enum(['open', 'close']).optional()
         .describe('Options on tastytrade: "open" confirms a sell-to-open (writing an option). A sell of an option the account does not hold is refused without it.'),
     }),
-    annotations: { destructiveHint: true, idempotentHint: false },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
   }, async (args) => {
     if (['limit', 'stop_limit'].includes(args.order_type) && args.price === undefined) {
       return invalidArguments('price is required for limit and stop_limit orders');
@@ -249,7 +249,7 @@ export function registerTools(server: McpServer, req: Request) {
     title: 'Sync Portfolio',
     description: 'Trigger a portfolio sync across all connected broker accounts.',
     inputSchema: z.object({}),
-    annotations: { readOnlyHint: false },
+    annotations: { readOnlyHint: false, destructiveHint: true },
   }, async () => {
     const result = await callRestApi({ method: 'POST', path: '/portfolio-sync', ...creds });
     return formatResult(result);
@@ -321,7 +321,7 @@ export function registerTools(server: McpServer, req: Request) {
     }),
     // Writes a credential, so it is explicitly not read-only and not
     // idempotent: a second call for the same provider is a 409, not a no-op.
-    annotations: { readOnlyHint: false, idempotentHint: false },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
   }, async (args) => {
     const result = await callRestApi({
       method: 'POST',
@@ -359,7 +359,7 @@ export function registerTools(server: McpServer, req: Request) {
 
   server.registerTool('get_bars', {
     title: 'Get Historical Bars',
-    description: 'Fetch historical OHLCV bars for one or more symbols. Supports intraday (1Min–4Hour) and daily/weekly/monthly timeframes over a date range — the historical data the real-time quote tool cannot provide.',
+    description: 'Fetch historical OHLCV bars for one or more symbols. Supports intraday (1Min–4Hour) and daily/weekly/monthly timeframes over a date range: the historical data the real-time quote tool cannot provide.',
     inputSchema: z.object({
       symbols: symbols.describe('Ticker symbols (e.g. ["SOXX", "SOXL"])'),
       timeframe: z.enum(['1Min', '5Min', '15Min', '30Min', '1Hour', '2Hour', '4Hour', '1Day', '1Week', '1Month'])
@@ -398,7 +398,7 @@ export function registerTools(server: McpServer, req: Request) {
     inputSchema: z.object({
       account_id: z.string().optional().describe('Compute for a specific account'),
     }),
-    annotations: { readOnlyHint: false },
+    annotations: { readOnlyHint: false, destructiveHint: true },
   }, async (args) => {
     const body: Record<string, unknown> = {};
     if (args.account_id) body.account_id = args.account_id;
@@ -433,7 +433,7 @@ export function registerTools(server: McpServer, req: Request) {
       strategy_id: identifier.describe('Strategy UUID to execute'),
       code: z.string().optional().describe('Optional Python code override'),
     }),
-    annotations: { destructiveHint: true, idempotentHint: false },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
   }, async (args) => {
     const result = await callRestApi({ method: 'POST', path: '/execute', body: args, ...creds });
     return formatResult(result);
@@ -468,7 +468,7 @@ export function registerTools(server: McpServer, req: Request) {
     title: 'Remove from Watchlist',
     description: 'Remove an entry from your watchlist by the id list_watchlist returned.',
     inputSchema: z.object({ id: identifier.describe('Watchlist entry UUID from list_watchlist') }),
-    annotations: { destructiveHint: true, idempotentHint: true },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
   }, async (args) => {
     const result = await callRestApi({ method: 'DELETE', path: `/watchlist/${args.id}`, ...creds });
     return formatResult(result);
@@ -537,7 +537,7 @@ export function registerTools(server: McpServer, req: Request) {
 
   server.registerTool('create_webhook', {
     title: 'Create Webhook',
-    description: 'Subscribe to platform events via webhook. Returns the signing secret (save it — shown once).',
+    description: 'Subscribe to CPZAI events via webhook. Returns the signing secret once, so save it.',
     inputSchema: z.object({
       url: z.string().url().refine(value => new URL(value).protocol === 'https:', 'Webhook endpoint must use HTTPS').describe('HTTPS endpoint to receive events'),
       events: z.array(z.enum([
@@ -549,7 +549,7 @@ export function registerTools(server: McpServer, req: Request) {
       ])).min(1).describe('Events to subscribe to'),
       description: z.string().optional(),
     }),
-    annotations: { readOnlyHint: false },
+    annotations: { readOnlyHint: false, destructiveHint: true },
   }, async (args) => {
     const result = await callRestApi({ method: 'POST', path: '/webhooks', body: args, ...creds });
     return formatResult(result);
@@ -559,7 +559,7 @@ export function registerTools(server: McpServer, req: Request) {
     title: 'Delete Webhook',
     description: 'Remove a webhook subscription.',
     inputSchema: z.object({ id: identifier.describe('Webhook UUID') }),
-    annotations: { destructiveHint: true },
+    annotations: { readOnlyHint: false, destructiveHint: true },
   }, async (args) => {
     const result = await callRestApi({ method: 'DELETE', path: `/webhooks/${args.id}`, ...creds });
     return formatResult(result);

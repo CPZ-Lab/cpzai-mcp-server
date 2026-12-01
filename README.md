@@ -4,7 +4,8 @@ A Model Context Protocol adapter for [CPZAI](https://ai.cpz-lab.com): strategies
 
 **Hosted endpoint:** `https://mcp.cpz-lab.com/mcp`
 **Transport:** stateless Streamable HTTP
-**Current source:** version 1.4.0: 34 tools, three guide resources, two workflow prompts.
+**Current source:** version 1.5.0: 39 tools, three guide resources, two workflow prompts.
+**Public page and documentation:** `https://mcp.cpz-lab.com/` (also at `/docs`)
 
 This README describes the updated source, not a completed production deployment. Use your connected client's `tools/list`, `resources/list`, and `prompts/list` to verify deployed capabilities. The previous source registered 21 tools; old references to 18 tools or a proposed 29-tool release were inaccurate.
 
@@ -32,6 +33,20 @@ Use your client's equivalent connector settings when its configuration format di
 - `https://mcp.cpz-lab.com/.well-known/oauth-protected-resource`
 
 OAuth access tokens are opaque and accepted by this server. Do not pass them directly to the REST API. Legacy `Bearer cpz_key_…SECRET` credentials are disabled by default; use header authentication or OAuth.
+
+## Connector identity
+
+How a client draws this server in its own interface (name, icon, links) comes from the server, in three places, because clients differ in which one they read:
+
+- `serverInfo` on `initialize` and `server/discover`: `title` (`CPZAI`), `description`, `websiteUrl` and `icons`.
+- Icon files at the host root: `/favicon.ico` (16, 32 and 48 px), `/icon.svg`, `/favicon-32.png`, `/favicon-48.png`, `/apple-touch-icon.png`, `/icon-192.png` and `/icon-512.png`. Use `/icon-512.png` wherever a listing asks for an icon upload.
+- The root page at `/` (and `/docs`), which links those icons and documents setup, order approvals, example prompts and every tool. The tool table is rendered from the same registrations `tools/list` serves, so it cannot drift from the server.
+
+Add the connector to Claude with a prefilled dialog: `https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=CPZAI&connectorUrl=https%3A%2F%2Fmcp.cpz-lab.com%2Fmcp`.
+
+The artwork has one source, `assets/cpzai-mark.svg`. After changing it run `npm run build:brand` (needs `rsvg-convert`), which regenerates `src/brand-assets.ts`. The image is built from `src/` only, so the icons ship inside that module.
+
+Every tool states a `title`, `readOnlyHint` and `destructiveHint` explicitly, with a name of at most 64 characters. `tests/brand.test.ts` enforces this on both endpoints, because connector directories reject a server whose tools leave them out.
 
 ## Tool catalog
 

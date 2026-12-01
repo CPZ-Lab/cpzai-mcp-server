@@ -5,6 +5,8 @@ export function renderPrivacyPolicy(): string {
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>CPZAI MCP Connector — Privacy Policy</title>
+  <link rel="icon" href="/favicon.ico" sizes="48x48">
+  <link rel="icon" type="image/svg+xml" href="/icon.svg">
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body {
