@@ -193,6 +193,7 @@ describe.each(['full', 'compact'] as const)('directory tool requirements (%s)', 
       const problems: string[] = [];
       for (const tool of tools) {
         if (!tool.title?.trim()) problems.push(`${tool.name}: no title`);
+        if (tool.annotations?.title !== tool.title) problems.push(`${tool.name}: annotations.title missing or different from title`);
         if (tool.name.length > 64) problems.push(`${tool.name}: name longer than 64 characters`);
         if (!/^[A-Za-z0-9_-]+$/.test(tool.name)) problems.push(`${tool.name}: name has unsupported characters`);
         const hints = tool.annotations ?? {};
@@ -268,6 +269,7 @@ describe('order-free endpoint (/mcp/research)', () => {
         const hints = tool.annotations ?? {};
         return [
           !tool.title?.trim() ? `${tool.name}: no title` : null,
+          tool.annotations?.title !== tool.title ? `${tool.name}: annotations.title missing` : null,
           typeof hints.readOnlyHint !== 'boolean' ? `${tool.name}: readOnlyHint not stated` : null,
           typeof hints.destructiveHint !== 'boolean' ? `${tool.name}: destructiveHint not stated` : null,
         ].filter(Boolean);

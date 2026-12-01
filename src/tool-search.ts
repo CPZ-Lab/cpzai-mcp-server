@@ -77,7 +77,7 @@ export function registerToolSearch(server: McpServer, tools: CapturedTool[]) {
       category: z.enum(TOOL_CATEGORIES).optional().describe('Restrict to one category; with no query this lists that category.'),
       limit: z.number().int().min(1).max(25).optional().describe('Maximum tools to return (default 5, maximum 25).'),
     }),
-    annotations: readOnlyAnnotations,
+    annotations: { ...readOnlyAnnotations, title: 'Search CPZAI Tools' },
   }, async (args) => {
     const query = args.query ?? '';
     if (!query && !args.category) {
@@ -112,7 +112,7 @@ export function registerToolSearch(server: McpServer, tools: CapturedTool[]) {
       name: z.string().trim().min(1).max(128).describe('Tool name exactly as returned by search_tools.'),
       arguments: z.record(z.string(), z.unknown()).optional().describe('Arguments object matching that tool\'s input_schema. Omit for a tool that takes none.'),
     }),
-    annotations: readOnlyAnnotations,
+    annotations: { ...readOnlyAnnotations, title: 'Call a Discovered Tool' },
   }, async (args) => {
     const tool = byName.get(args.name);
     if (!tool) {
