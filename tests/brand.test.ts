@@ -305,3 +305,26 @@ describe('tool descriptions carry no instructions to the model', () => {
     }
   });
 });
+
+describe('consent page hand-off to CPZAI', () => {
+  it('passes the MCP endpoint along, so two connectors for one app keep separate keys', async () => {
+    const { renderConsentPage } = await import('../src/consent-page.js');
+    const html = renderConsentPage({
+      clientId: 'cpzc_x', redirectUri: 'https://claude.ai/api/mcp/auth_callback', state: 's',
+      codeChallenge: 'c', codeChallengeMethod: 'S256', resource: 'https://mcp.cpz-lab.com/mcp/research',
+    });
+    const href = html.match(/href="(https:\/\/ai\.cpz-lab\.com\/mcp-authorize\?[^"]+)"/)![1].replace(/&amp;/g, '&');
+    expect(new URL(href).searchParams.get('resource')).toBe('https://mcp.cpz-lab.com/mcp/research');
+    expect(html).toContain('name="resource" value="https://mcp.cpz-lab.com/mcp/research"');
+    expect(html).not.toContain('—');
+  });
+
+  it('drops a resource that is not a reasonable https URL', async () => {
+    const { renderConsentPage, usableResource } = await import('../src/consent-page.js');
+    for (const bad of ['javascript:alert(1)', 'http://mcp.cpz-lab.com/mcp', `https://x.test/${'a'.repeat(400)}`, '', undefined, 7]) {
+      expect(usableResource(bad)).toBeUndefined();
+    }
+    const html = renderConsentPage({ clientId: 'cpzc_x', redirectUri: 'https://claude.ai/api/mcp/auth_callback', resource: 'javascript:alert(1)' });
+    expect(html).not.toContain('resource=');
+  });
+});

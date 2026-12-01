@@ -269,7 +269,7 @@ export function renderConnectorPage(): string {
     <li><strong>Paper accounts only.</strong> The connection can trade paper accounts and is refused on live ones.</li>
     <li><strong>Ask me to approve every order.</strong> Each order waits on your Approvals page in CPZAI until you approve it, and the connection cannot run strategies.</li>
   </ul>
-  <p>Approving a connection sends a security notice to your account email. To remove access, revoke the <code>Claude MCP (OAuth)</code> key under <strong>Settings</strong>, <strong>API Keys</strong> in CPZAI. That ends the connection immediately.</p>
+  <p>Approving a connection sends a security notice to your account email. Each connected app has its own <code>Claude MCP (OAuth)</code> entry under <strong>Settings</strong>, <strong>API Keys</strong> in CPZAI, for example <code>Claude MCP (OAuth): claude.ai</code>. Revoking an entry ends that app's connection immediately and leaves the others connected.</p>
 
   <h2 id="examples">Things to ask</h2>
   <ul>
@@ -284,7 +284,7 @@ export function renderConnectorPage(): string {
 
   <h2 id="troubleshooting">Troubleshooting</h2>
   <ul>
-    <li><strong>The sign-in page never returns to Claude.</strong> Disconnect the connector in Claude, revoke the <code>Claude MCP (OAuth)</code> key in CPZAI, then connect again.</li>
+    <li><strong>The sign-in page never returns to Claude.</strong> Disconnect the connector in Claude, revoke its <code>Claude MCP (OAuth)</code> entry in CPZAI, then connect again.</li>
     <li><strong>A tool is missing.</strong> The connection was approved without that permission. Connect again and review the permissions screen.</li>
     <li><strong>A call returns 403 Insufficient scope.</strong> Same cause: the credential behind the connection does not hold that permission.</li>
     <li><strong>An order call timed out.</strong> Do not send it again. Ask Claude to list your orders first: the order may have reached the broker.</li>
