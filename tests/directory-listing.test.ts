@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 import { readToolCatalog } from '../scripts/export-tool-catalog.js';
+import { ORDER_TOOLS } from '../src/tool-registry.js';
 
 /**
  * The listing sheet is pasted into a portal that enforces length limits and
@@ -35,7 +36,7 @@ describe('directory listing sheet', () => {
 
   it('links only to pages and icons this server serves', () => {
     const served = new Set([
-      '/mcp', '/docs', '/privacy', '/icon-512.png', '/favicon.ico',
+      '/mcp', '/mcp/research', '/docs', '/privacy', '/icon-512.png', '/favicon.ico',
       '/.well-known/oauth-protected-resource', '/.well-known/oauth-authorization-server',
     ]);
     const paths = [...sheet.matchAll(/https:\/\/mcp\.cpz-lab\.com(\/[A-Za-z0-9._\/-]*)?/g)].map(match => match[1] ?? '/');
@@ -43,11 +44,17 @@ describe('directory listing sheet', () => {
     expect(paths.filter(path => !served.has(path))).toEqual([]);
   });
 
-  it('states the tool counts the server actually advertises', async () => {
-    const catalog = await readToolCatalog();
-    const readOnly = catalog.filter(tool => tool.annotations?.readOnlyHint === true).length;
-    expect(sheet).toContain(`${catalog.length} tools on \`/mcp\``);
-    expect(sheet).toContain(`${readOnly} only read; ${catalog.length - readOnly} can change something`);
+  it('states the tool counts the listed endpoint actually advertises', async () => {
+    const listed = (await readToolCatalog()).filter(tool => !ORDER_TOOLS.has(tool.name));
+    const readOnly = listed.filter(tool => tool.annotations?.readOnlyHint === true).length;
+    expect(sheet).toContain(`${listed.length} tools on \`/mcp/research\``);
+    expect(sheet).toContain(`${readOnly} only read; ${listed.length - readOnly} can change something`);
+  });
+
+  it('never promises order placement in the listing copy', () => {
+    const copy = `${quoted('One-liner')}\n${quoted('Description')}`.toLowerCase();
+    expect(copy).not.toMatch(/place (an )?orders? through|execute trades|places orders/);
+    expect(copy).toContain('does not place orders');
   });
 
   it('has no em dash and never calls the product a platform', () => {

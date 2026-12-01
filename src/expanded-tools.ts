@@ -123,7 +123,7 @@ export function registerExpandedTools(server: McpServer, creds: Credentials) {
 
   server.registerTool('list_cash_flows', {
     title: 'List OTC Cash Flows',
-    description: 'Inspect recorded OTC cash flows and settlement state. Date filters apply to payment_date. amount_minor is an exact integer string; preserve its precision. Requires trading_credentials or orders scope.',
+    description: 'Inspect recorded OTC cash flows and settlement state. Date filters apply to payment_date. amount_minor is an exact integer string. Requires trading_credentials or orders scope.',
     inputSchema: z.object({
       entity_id: entityId,
       deal_id: filterText.optional().describe('Business deal identifier.'),
@@ -152,7 +152,7 @@ export function registerExpandedTools(server: McpServer, creds: Credentials) {
 
   server.registerTool('list_fund_periods', {
     title: 'List OTC Fund Periods',
-    description: 'Inspect recorded fund accounting periods, NAV fields, subscriptions, redemptions, and P&L when available. Monetary minor-unit fields are exact integer strings; preserve their precision. Requires trading_credentials or orders scope.',
+    description: 'Inspect recorded fund accounting periods, NAV fields, subscriptions, redemptions, and P&L when available. Monetary minor-unit fields are exact integer strings. Requires trading_credentials or orders scope.',
     inputSchema: z.object({
       entity_id: entityId,
       fund: filterText.optional(),

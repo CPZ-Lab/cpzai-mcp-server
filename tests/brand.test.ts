@@ -220,3 +220,86 @@ describe.each(['full', 'compact'] as const)('directory tool requirements (%s)', 
     }
   });
 });
+
+describe('order-free endpoint (/mcp/research)', () => {
+  async function connectOrderFree() {
+    const server = createMcpServer({ headers: {} } as Request, { mode: 'full', orders: false });
+    const client = new Client({ name: 'order-free-test', version: '1.0.0' });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await server.connect(serverTransport);
+    await client.connect(clientTransport);
+    return { client, close: async () => { await client.close(); await server.close(); } };
+  }
+
+  it('advertises every tool except the ones that send orders', async () => {
+    const full = await connect('full');
+    const free = await connectOrderFree();
+    try {
+      const all = (await full.client.listTools()).tools.map(tool => tool.name);
+      const offered = (await free.client.listTools()).tools.map(tool => tool.name);
+      expect(offered).not.toContain('place_order');
+      expect(offered).not.toContain('execute_strategy');
+      expect(all.filter(name => !offered.includes(name)).sort()).toEqual(['execute_strategy', 'place_order']);
+      expect(free.client.getInstructions()).toContain('does not place orders or run strategies');
+    } finally {
+      await full.close();
+      await free.close();
+    }
+  });
+
+  it('refuses a call to an order tool instead of dispatching it', async () => {
+    const free = await connectOrderFree();
+    try {
+      const reply = await free.client.callTool({ name: 'place_order', arguments: {
+        account_id: 'a', broker_credential_id: '123e4567-e89b-42d3-a456-426614174000',
+        symbol: 'AAPL', side: 'buy', order_type: 'market', quantity: 1,
+      } }).catch((error: Error) => ({ isError: true, content: [{ type: 'text', text: error.message }] }));
+      expect(reply.isError).toBe(true);
+    } finally {
+      await free.close();
+    }
+  });
+
+  it('meets the directory tool requirements too', async () => {
+    const free = await connectOrderFree();
+    try {
+      const { tools } = await free.client.listTools();
+      const problems = tools.flatMap(tool => {
+        const hints = tool.annotations ?? {};
+        return [
+          !tool.title?.trim() ? `${tool.name}: no title` : null,
+          typeof hints.readOnlyHint !== 'boolean' ? `${tool.name}: readOnlyHint not stated` : null,
+          typeof hints.destructiveHint !== 'boolean' ? `${tool.name}: destructiveHint not stated` : null,
+        ].filter(Boolean);
+      });
+      expect(problems).toEqual([]);
+    } finally {
+      await free.close();
+    }
+  });
+
+  it('names its own URL as the protected resource', () => {
+    expect(getProtectedResourceMetadata('/mcp/research').resource).toBe('https://mcp.cpz-lab.com/mcp/research');
+    expect(getProtectedResourceMetadata().resource).toBe('https://mcp.cpz-lab.com/mcp');
+  });
+});
+
+describe('tool descriptions carry no instructions to the model', () => {
+  it('words guidance as statements, in every description and parameter', async () => {
+    const { client, close } = await connect('full');
+    try {
+      const { tools } = await client.listTools();
+      const text = JSON.stringify(tools.map(tool => ({ d: tool.description, s: tool.inputSchema })));
+      // Sentence-initial imperatives aimed at the model, and the specific
+      // instructions these descriptions used to carry. Factual "does not" and
+      // a tool's own verb ("Inspect one saved run") are fine.
+      const imperative = /(?:^|[.;:]\s+|")(?:do not|don't|never|always|make sure|ensure|avoid|continue with|check its|pass only)\b/i;
+      expect(text).not.toMatch(imperative);
+      for (const phrase of [/before retrying/i, /read list_\w+ first/i, /preserve (its|their) precision/i, /should be sized/i]) {
+        expect(text).not.toMatch(phrase);
+      }
+    } finally {
+      await close();
+    }
+  });
+});

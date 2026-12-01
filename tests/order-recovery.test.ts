@@ -31,6 +31,6 @@ describe('unknown order outcomes (#3034)', () => {
     const description = JSON.stringify(order);
     expect(description).not.toContain('Resending it after a timeout returns the first order');
     expect(description).toContain('not guaranteed');
-    expect(description).toContain('Do not resubmit');
+    expect(description).toContain('may already be at the broker');
   });
 });
