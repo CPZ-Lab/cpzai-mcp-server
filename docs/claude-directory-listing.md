@@ -1,0 +1,79 @@
+# Claude Connectors Directory: listing sheet
+
+The copy and facts for a CPZAI listing in Anthropic's Connectors Directory, in the order the submission portal asks for them (`https://claude.ai/directory/manage`, Submit new, MCP connector). Limits are the portal's: name 100 characters, one-liner 200, description 2,000. `tests/directory-listing.test.ts` checks the limits and that every URL below is one this server serves.
+
+## Connection
+
+- Server URL: `https://mcp.cpz-lab.com/mcp`
+- Transport: stateless Streamable HTTP
+- One URL for every user.
+
+## Listing
+
+- **Server name:** CPZAI
+- **URL slug:** `cpzai` (permanent once published)
+- **One-liner:**
+
+  > Work with your systematic trading book from Claude: strategies, saved backtests, broker accounts, positions, market data, risk and orders, under the permissions you approve.
+
+- **Description:**
+
+  > CPZAI is an operating system for systematic trading: research, backtesting, risk and execution in one place. This connector gives Claude scoped access to your own CPZAI account.
+  >
+  > Claude can list and read your strategies and their code, inspect saved backtest runs, list broker accounts, positions, orders and fills, pull quotes and historical bars, read and compute risk snapshots, review overlay hedges and read middle-office records. With your permission it can also create and update strategies, manage your watchlist and webhooks, and place orders through the brokers you have connected to CPZAI.
+  >
+  > You sign in with your CPZAI account. No API key is shown or pasted. On the permissions screen you choose what the connection may do. Two controls are enforced by CPZAI itself, not by the assistant: limit the connection to paper accounts, or require your approval in CPZAI for every order before it is sent. Each approval of a connection sends a security notice to your account email, and you can revoke a connection at any time under Settings, API Keys.
+  >
+  > Every tool states whether it only reads or can change something, so Claude can ask before it acts. The connection lists only the tools its permissions allow. Results are your own account data, returned as structured records with the provider's timestamps and currency units, and a failed or missing value is reported as such, never replaced with a zero.
+
+- **Categories:** finance first, then data and analytics, from whatever the portal offers (one to five).
+- **Documentation URL:** `https://mcp.cpz-lab.com/docs`
+- **Privacy policy URL:** `https://mcp.cpz-lab.com/privacy`
+- **Support contact:** `support@cpz-lab.com`
+- **Icon:** `https://mcp.cpz-lab.com/icon-512.png` (vector source `assets/cpzai-mark.svg`)
+
+## Use cases
+
+- **Primary use cases:** portfolio and risk review across connected broker accounts; reading strategies and their saved backtests; pulling quotes and historical bars for analysis; order entry and reconciliation under the user's approval.
+- **What users need first:** a CPZAI account (`https://ai.cpz-lab.com`). Positions and orders need at least one broker connected in CPZAI. Paper accounts work.
+- **Reads, writes or both:** both.
+
+Example prompts:
+
+1. Review my portfolio: list my accounts and positions, then show the latest risk snapshot.
+2. List my strategies and show the saved backtest runs for the most recent one.
+3. Get daily bars for SPY for the last year and summarise the realised volatility.
+4. Show my open orders and the fills from the last 30 days as a table.
+
+## Company
+
+- **Company:** CPZ Capital Ltd
+- **Website:** `https://cpz-lab.com`
+- **Primary contact:** entered at submission, not kept in this repository.
+
+## Authentication
+
+- **Requirement:** required. Every tool reads or changes one user's account.
+- **Method:** OAuth 2.0 authorization code with PKCE (S256 only), dynamic client registration ("Register automatically"). Discovery at `/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server`. Unauthenticated calls get a 401 with a `WWW-Authenticate` resource metadata challenge.
+- **Tokens:** access tokens last 12 hours; refresh tokens last 30 days and rotate on use.
+- **Callback:** `https://claude.ai/api/mcp/auth_callback`, registered by the client at registration time. Loopback redirects are accepted for Claude Code.
+
+## Data handling
+
+- The server calls CPZAI's own first-party REST API and nothing else on the user's behalf.
+- No personal health data. No sponsored content. No AI media generation.
+- It reads nothing from the conversation beyond the arguments of the tool being called.
+
+## Tools
+
+39 tools on `/mcp`, each with a title, a name of at most 64 characters and explicit `readOnlyHint` and `destructiveHint`. 27 only read; 12 can change something. Reads and writes are separate tools: there is no generic request tool. The full table is on the documentation page and in `tool-catalog.json`.
+
+Tools that can send an order to a broker: `place_order` and `execute_strategy`. Both are marked destructive and never read-only, and neither is reachable through the `call_tool` dispatcher on `/mcp/compact`.
+
+## Before submitting
+
+- [ ] Version 1.5.0 or later is live: `https://mcp.cpz-lab.com/favicon.ico` returns an icon and `/docs` returns the documentation page.
+- [ ] Privacy policy reviewed. Section 5 describes token storage as it worked before tokens became sealed and stateless.
+- [ ] Every tool exercised once through the MCP Inspector or as a custom connector in Claude, as the portal's last step asks.
+- [ ] A test account with sample data on a paper broker account is ready for a reviewer. Its credentials go to the reviewer by email, never into the portal.
+- [ ] The directory policy's financial transactions clause is read against the order tools, and against any crypto venue reachable through a connected broker. The portal has a separate acknowledgment for it; `mcp-review@anthropic.com` answers questions before submission.
