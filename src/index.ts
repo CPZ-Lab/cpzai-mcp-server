@@ -3,7 +3,7 @@ import express from 'express';
 import { createMcpHandler } from '@modelcontextprotocol/server';
 import { extractCredentials } from './tools.js';
 import { createMcpServer } from './server.js';
-import { resolveScopes } from './scopes.js';
+import { checkCredential } from './scopes.js';
 import {
   getOAuthMetadata,
   getProtectedResourceMetadata,
@@ -11,6 +11,7 @@ import {
   createAuthCode,
   exchangeCode,
   refreshAccessToken,
+  refreshCredentials,
   isRedirectUriRegistered,
 } from './oauth.js';
 import { renderConsentPage } from './consent-page.js';
@@ -192,7 +193,7 @@ app.post('/oauth/authorize', async (req, res) => {
 });
 
 app.options('/oauth/token', cors, (_req, res) => res.sendStatus(204));
-app.post('/oauth/token', cors, (req, res) => {
+app.post('/oauth/token', cors, async (req, res) => {
   const { grant_type, code, client_id, redirect_uri, code_verifier, client_secret } = req.body;
   // Support HTTP Basic client auth (client_secret_basic) in addition to _post.
   let basicSecret: string | undefined;
@@ -220,6 +221,19 @@ app.post('/oauth/token', cors, (req, res) => {
     );
     if (!refreshed) {
       res.status(400).json({ error: 'invalid_grant' });
+      return;
+    }
+    // A refresh token outlives the key it carries: the key can be revoked in
+    // Settings, or replaced by a later sign-in. Refreshing it anyway hands the
+    // client a token that fails on every call while it shows as connected.
+    // invalid_grant is what makes a client start a fresh sign-in.
+    const sealed = refreshCredentials(presentedRefresh);
+    const check = sealed ? await checkCredential(sealed.apiKey, sealed.apiSecret) : { status: 'unknown' as const };
+    if (check.status === 'rejected') {
+      res.status(400).json({
+        error: 'invalid_grant',
+        error_description: 'The CPZAI key behind this sign-in was revoked or replaced. Sign in again.',
+      });
       return;
     }
     res.json(refreshed);
@@ -463,12 +477,33 @@ app.post(MCP_PATHS, cors, async (req, res, next) => {
     return;
   }
 
-  // Scopes are looked up only for discovery. A tools/call already carries its
-  // own enforcement downstream, and adding a /me round trip to the order path
-  // would buy nothing but latency. The lookup is cached per credential.
-  const scopes = requestsToolList(req.body)
-    ? await resolveScopes(creds.apiKey, creds.apiSecret, typeof req.headers['x-request-id'] === 'string' ? req.headers['x-request-id'] : undefined)
-    : null;
+  // Is the credential still good? A key revoked in Settings, or replaced by a
+  // later sign-in, fails every call. Answering those calls with in-band tool
+  // errors left clients showing the connection as working; a 401 with
+  // error="invalid_token" makes them refresh and then sign in again. The /me
+  // lookup is cached per credential (60 s, 30 s once rejected), so a busy
+  // client pays at most one round trip a minute. A lookup that merely fails
+  // (timeout, 5xx) is not evidence against the key: the request carries on
+  // and the REST API decides, as before.
+  const requestId = typeof req.headers['x-request-id'] === 'string' ? req.headers['x-request-id'] : undefined;
+  const credential = await checkCredential(creds.apiKey, creds.apiSecret, requestId);
+  if (credential.status === 'rejected') {
+    const description = 'The CPZAI key behind this sign-in was revoked or replaced. Sign in again.';
+    res
+      .status(401)
+      .set(
+        'WWW-Authenticate',
+        `Bearer realm="CPZAI MCP", error="invalid_token", error_description="${description}", resource_metadata="${process.env.MCP_BASE_URL || 'https://mcp.cpz-lab.com'}${endpoint.resourceMetadata}"`,
+      )
+      .set('Access-Control-Expose-Headers', 'WWW-Authenticate')
+      .json({ error: 'invalid_token', error_description: description });
+    return;
+  }
+
+  // Scopes shape discovery only. A tools/call carries its own enforcement
+  // downstream, so filtering it here would only turn a clear 403 into a
+  // missing tool.
+  const scopes = requestsToolList(req.body) && credential.status === 'valid' ? credential.scopes : null;
 
 
   // `legacy: 'stateless'` is what lets one endpoint answer both eras: a

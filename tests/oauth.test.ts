@@ -7,6 +7,7 @@ import {
   createAuthCode,
   exchangeCode,
   refreshAccessToken,
+  refreshCredentials,
   resolveAccessToken,
   getProtectedResourceMetadata,
 } from '../src/oauth.js';
@@ -142,5 +143,22 @@ describe('refresh_token grant', () => {
   it('refuses an empty client_id', () => {
     const { token } = signedIn();
     expect(refreshAccessToken(token.refresh_token, '', undefined)).toBeNull();
+  });
+});
+
+describe('refresh token credentials', () => {
+  it('reads back the credentials a refresh token carries, so the route can check the key is still live', () => {
+    const client = registerClient({ redirect_uris: ['http://127.0.0.1:9/cb'], token_endpoint_auth_method: 'none' });
+    const clientId = client.client_id as string;
+    const challenge = crypto.createHash('sha256').update('v'.repeat(43)).digest('base64url');
+    const code = createAuthCode(clientId, 'cpz_key_abc', 'cpz_secret_def', 'http://127.0.0.1:9/cb', challenge, 'S256');
+    const token = exchangeCode(code, clientId, 'http://127.0.0.1:9/cb', 'v'.repeat(43), undefined)!;
+    expect(refreshCredentials(token.refresh_token)).toEqual({ apiKey: 'cpz_key_abc', apiSecret: 'cpz_secret_def' });
+  });
+
+  it('returns null for anything that is not a live refresh token', () => {
+    expect(refreshCredentials('cpzr_not-a-token')).toBeNull();
+    expect(refreshCredentials('cpzt_access-token-instead')).toBeNull();
+    expect(refreshCredentials('')).toBeNull();
   });
 });
