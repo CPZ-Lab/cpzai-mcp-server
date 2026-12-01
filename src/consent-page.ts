@@ -4,6 +4,8 @@ export function renderConsentPage(params: {
   state?: string;
   codeChallenge?: string;
   codeChallengeMethod?: string;
+  /** The MCP endpoint the client is connecting to (OAuth resource, RFC 8707). */
+  resource?: string;
   error?: string;
 }): string {
   const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -16,6 +18,11 @@ export function renderConsentPage(params: {
   if (params.state) keylessQs.set('state', params.state);
   if (params.codeChallenge) keylessQs.set('code_challenge', params.codeChallenge);
   if (params.codeChallengeMethod) keylessQs.set('code_challenge_method', params.codeChallengeMethod);
+  // CPZAI names the connection's key after the app and, when it is not /mcp,
+  // the endpoint, so two connectors for one app (claude.ai on /mcp and on
+  // /mcp/research) keep separate keys instead of revoking each other.
+  const resource = usableResource(params.resource);
+  if (resource) keylessQs.set('resource', resource);
   const keylessUrl = `https://ai.cpz-lab.com/mcp-authorize?${keylessQs.toString()}`;
 
   // The app's own logo asset. Served from the CPZAI web app so the consent page
@@ -123,7 +130,7 @@ export function renderConsentPage(params: {
       padding: 12px 14px; border-radius: 10px; margin-bottom: 20px; font-size: 13px; line-height: 1.5;
     }
 
-    /* Typographic scope list — no iconography. */
+    /* Typographic scope list, no iconography. */
     .scopes { margin-bottom: 20px; border-top: 1px solid var(--line); }
     .scope { padding: 14px 0; border-bottom: 1px solid var(--line); }
     .scope-label {
@@ -221,9 +228,9 @@ export function renderConsentPage(params: {
       </div>
     </div>
     <div class="note">
-      Signing in issues a dedicated, revocable credential managed for you — no keys to copy.
-      Revoke it any time in Settings under API Keys ("Claude MCP (OAuth)"). Access tokens
-      expire automatically every 12 hours.
+      Signing in issues a dedicated, revocable credential managed for you, with no keys to copy.
+      Each app gets its own "Claude MCP (OAuth)" entry in Settings under API Keys, where you can
+      revoke it any time. Access tokens expire automatically every 12 hours.
     </div>
     <a href="${esc(keylessUrl)}" class="btn">Continue with CPZAI</a>
     <details class="fallback">
@@ -234,6 +241,7 @@ export function renderConsentPage(params: {
         ${params.state ? `<input type="hidden" name="state" value="${esc(params.state)}">` : ''}
         ${params.codeChallenge ? `<input type="hidden" name="code_challenge" value="${esc(params.codeChallenge)}">` : ''}
         ${params.codeChallengeMethod ? `<input type="hidden" name="code_challenge_method" value="${esc(params.codeChallengeMethod)}">` : ''}
+        ${resource ? `<input type="hidden" name="resource" value="${esc(resource)}">` : ''}
         <div class="field">
           <label for="api_key">API Key</label>
           <input type="text" id="api_key" name="api_key" placeholder="cpz_key_..." required autocomplete="off" spellcheck="false">
@@ -253,4 +261,14 @@ export function renderConsentPage(params: {
   </div>
 </body>
 </html>`;
+}
+
+/** An https URL of reasonable length, or undefined: it only names a key. */
+export function usableResource(resource: unknown): string | undefined {
+  if (typeof resource !== 'string' || resource.length > 300) return undefined;
+  try {
+    return new URL(resource).protocol === 'https:' ? resource : undefined;
+  } catch {
+    return undefined;
+  }
 }

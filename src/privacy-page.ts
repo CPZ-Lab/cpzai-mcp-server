@@ -66,7 +66,7 @@ export function renderPrivacyPolicy(): string {
   <p>All connections use TLS 1.2+. The connector runs behind a web application firewall with DDoS protection. API credentials are transmitted in HTTP headers and never logged.</p>
 
   <h2>7. Your rights</h2>
-  <p>You can end the connection at any time: disconnect CPZAI in Claude, or revoke the <code>Claude MCP (OAuth)</code> key under Settings, API Keys in CPZAI, which stops every token issued for it at once. You may request data export or deletion by emailing us.</p>
+  <p>You can end the connection at any time: disconnect CPZAI in Claude, or revoke that app's <code>Claude MCP (OAuth)</code> entry under Settings, API Keys in CPZAI, which stops every token issued for it at once. You may request data export or deletion by emailing us.</p>
 
   <h2>8. Contact</h2>
   <p>For privacy questions or data requests, contact us at <a href="mailto:privacy@cpz-lab.com">privacy@cpz-lab.com</a>.</p>
