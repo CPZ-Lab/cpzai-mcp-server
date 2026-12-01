@@ -79,10 +79,31 @@ export function isAllowed(toolName: string, scopes: ReadonlySet<string>): boolea
 // API should cost the caller an unfiltered tool list, not a stalled client.
 const LOOKUP_TIMEOUT_MS = 3_000;
 const TTL_MS = 60_000;
+// A rejected credential is re-checked sooner than a valid one is, so a key
+// that an operator re-approves comes back within half a minute.
+const REJECTED_TTL_MS = 30_000;
 const SWEEP_MS = 300_000;
 const MAX_ENTRIES = 1_000;
 
-interface CacheEntry { scopes: Set<string>; expiresAt: number }
+/**
+ * What /me says about a credential.
+ *  - valid: the REST API accepted it. scopes is null when /me does not report
+ *    them (an older deployment), which is unknown, never "no scopes".
+ *  - rejected: the REST API answered 401: the key is unknown, revoked or
+ *    expired. Nothing sent with it will succeed, so the client must sign in
+ *    again.
+ *  - unknown: the lookup failed for any other reason (timeout, 5xx, 402, 403).
+ *    That is not evidence the key is bad, so the request carries on and the
+ *    REST API decides, as it always has.
+ */
+export type CredentialCheck =
+  | { status: 'valid'; scopes: Set<string> | null }
+  | { status: 'rejected'; httpStatus: number }
+  | { status: 'unknown' };
+
+type CacheEntry =
+  | { status: 'valid'; scopes: Set<string>; expiresAt: number }
+  | { status: 'rejected'; httpStatus: number; expiresAt: number };
 const cache = new Map<string, CacheEntry>();
 
 /** Periodic sweep, so an idle process does not hold expired entries forever. */
@@ -114,22 +135,45 @@ export async function resolveScopes(
   apiSecret: string,
   requestId?: string,
 ): Promise<Set<string> | null> {
-  if (!apiKey || !apiSecret) return null;
+  const check = await checkCredential(apiKey, apiSecret, requestId);
+  return check.status === 'valid' ? check.scopes : null;
+}
+
+/**
+ * Ask the REST API whether this credential still works, and what it may do.
+ * One /me call per credential per minute at most (half a minute once
+ * rejected); the cache is keyed by a digest, bounded, and swept.
+ */
+export async function checkCredential(
+  apiKey: string,
+  apiSecret: string,
+  requestId?: string,
+): Promise<CredentialCheck> {
+  if (!apiKey || !apiSecret) return { status: 'unknown' };
   const key = cacheKey(apiKey, apiSecret);
 
   const hit = cache.get(key);
-  if (hit && hit.expiresAt > Date.now()) return hit.scopes;
+  if (hit && hit.expiresAt > Date.now()) {
+    return hit.status === 'valid'
+      ? { status: 'valid', scopes: hit.scopes }
+      : { status: 'rejected', httpStatus: hit.httpStatus };
+  }
   if (hit) cache.delete(key);
 
   const result = await callRestApi({
     method: 'GET', path: '/me', apiKey, apiSecret, requestId, timeoutMs: LOOKUP_TIMEOUT_MS,
   });
   if (!result.ok) {
-    console.error('[scopes] /me lookup failed; advertising the full tool catalogue', {
-      status: result.status,
-      request_id: requestId,
-    });
-    return null;
+    const rejected = result.status === 401;
+    console.error(
+      rejected
+        ? '[credentials] /me lookup failed: the REST API rejected this credential; the client must sign in again'
+        : '[credentials] /me lookup failed; advertising the full tool catalogue',
+      { status: result.status, request_id: requestId },
+    );
+    if (!rejected) return { status: 'unknown' };
+    remember(key, { status: 'rejected', httpStatus: result.status, expiresAt: Date.now() + REJECTED_TTL_MS });
+    return { status: 'rejected', httpStatus: result.status };
   }
 
   const raw = (result.data as { data?: { scopes?: unknown } } | null)?.data?.scopes;
@@ -139,11 +183,15 @@ export async function resolveScopes(
     console.warn('[scopes] /me returned no scopes field; advertising the full tool catalogue', {
       request_id: requestId,
     });
-    return null;
+    return { status: 'valid', scopes: null };
   }
 
   const scopes = new Set(raw.map(scope => String(scope).toLowerCase()));
+  remember(key, { status: 'valid', scopes, expiresAt: Date.now() + TTL_MS });
+  return { status: 'valid', scopes };
+}
 
+function remember(key: string, entry: CacheEntry) {
   // Bound the cache: keys are credential digests, so an attacker spraying
   // credentials could otherwise grow it without limit. Oldest insertion goes
   // first, which is also the entry closest to expiry.
@@ -152,6 +200,5 @@ export async function resolveScopes(
     if (oldest.done) break;
     cache.delete(oldest.value);
   }
-  cache.set(key, { scopes, expiresAt: Date.now() + TTL_MS });
-  return scopes;
+  cache.set(key, entry);
 }
