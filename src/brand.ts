@@ -260,6 +260,7 @@ export function renderConnectorPage(): string {
   </ol>
   <p>In Claude Code, add the same server from a terminal:</p>
   <pre><code>claude mcp add --transport http cpzai ${esc(mcpUrl)}</code></pre>
+  <p><strong>Two addresses.</strong> <code>${esc(mcpUrl)}</code> offers every tool below. <code>${esc(mcpUrl)}/research</code> offers all of them except <code>place_order</code> and <code>execute_strategy</code>, so a connection to it never sends an order. The CPZAI listing in Claude's connector directory uses the second.</p>
   <p>Clients that cannot sign in with OAuth can send an API key and secret from <strong>Settings</strong>, <strong>API Keys</strong> as the <code>X-CPZ-Key</code> and <code>X-CPZ-Secret</code> headers.</p>
 
   <h2 id="orders">Orders and approvals</h2>

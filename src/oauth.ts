@@ -59,9 +59,11 @@ function ctEq(a: string, b: string): boolean {
  * discover the authorization server from this document after receiving a 401
  * challenge on /mcp — without it, the OAuth flow never starts.
  */
-export function getProtectedResourceMetadata() {
+export function getProtectedResourceMetadata(path = '/mcp') {
   return {
-    resource: `${BASE_URL}/mcp`,
+    // Must equal the URL the client connected to, path included: a client
+    // rejects metadata whose resource names a different server.
+    resource: `${BASE_URL}${path}`,
     authorization_servers: [BASE_URL],
     scopes_supported: ['read', 'write', 'trade'],
     bearer_methods_supported: ['header'],
