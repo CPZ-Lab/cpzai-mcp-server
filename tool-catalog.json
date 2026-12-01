@@ -33,7 +33,7 @@
   {
     "name": "configure_overlay",
     "title": "Configure Overlay",
-    "description": "Make a strategy an overlay, or change or remove its overlay configuration, in one atomic write. role overlay needs a policy and at least one target, and REPLACES the whole policy and target list: policy fields you omit take their defaults (hedge_ratio 1, tolerance_band 0.1, rebalance_trigger band, no hedge instruments, no notes) and targets you do not list are removed, so read list_overlays first when changing one field. role alpha removes the policy and targets and makes it an ordinary strategy again. Becoming an overlay turns short selling on for the strategy. Places no order, but changes what the overlay hedges from its next run. Requires the strategies scope.",
+    "description": "Make a strategy an overlay, or change or remove its overlay configuration, in one atomic write. role overlay needs a policy and at least one target, and REPLACES the whole policy and target list: policy fields you omit take their defaults (hedge_ratio 1, tolerance_band 0.1, rebalance_trigger band, no hedge instruments, no notes) and targets you do not list are removed. list_overlays returns the current configuration. role alpha removes the policy and targets and makes it an ordinary strategy again. Becoming an overlay turns short selling on for the strategy. Places no order, but changes what the overlay hedges from its next run. Requires the strategies scope.",
     "annotations": {
       "readOnlyHint": false,
       "destructiveHint": true,
@@ -167,7 +167,7 @@
   {
     "name": "get_overlay_exposure",
     "title": "Get Overlay Exposure",
-    "description": "Resolve one overlay strategy's hedge: what its targets (strategies or broker accounts) carry, what the overlay itself holds, the combined book, and how far the hedge is from policy (objective, target ratio, tolerance band, current ratio, drift, advisory suggested order), plus hedge effectiveness and base/overlay/combined P&L. When complete is false a price or price history is missing: the hedge ratio and suggested order are withheld (null), never estimated, and no hedge should be sized from the result. Read-only; places no order. Requires the strategies scope.",
+    "description": "Resolve one overlay strategy's hedge: what its targets (strategies or broker accounts) carry, what the overlay itself holds, the combined book, and how far the hedge is from policy (objective, target ratio, tolerance band, current ratio, drift, advisory suggested order), plus hedge effectiveness and base/overlay/combined P&L. When complete is false a price or price history is missing: the hedge ratio and suggested order are withheld (null) and never estimated. Read-only; places no order. Requires the strategies scope.",
     "annotations": {
       "readOnlyHint": true,
       "destructiveHint": false,
@@ -222,7 +222,7 @@
   {
     "name": "list_cash_flows",
     "title": "List OTC Cash Flows",
-    "description": "Inspect recorded OTC cash flows and settlement state. Date filters apply to payment_date. amount_minor is an exact integer string; preserve its precision. Requires trading_credentials or orders scope.",
+    "description": "Inspect recorded OTC cash flows and settlement state. Date filters apply to payment_date. amount_minor is an exact integer string. Requires trading_credentials or orders scope.",
     "annotations": {
       "readOnlyHint": true,
       "destructiveHint": false,
@@ -266,7 +266,7 @@
   {
     "name": "list_fund_periods",
     "title": "List OTC Fund Periods",
-    "description": "Inspect recorded fund accounting periods, NAV fields, subscriptions, redemptions, and P&L when available. Monetary minor-unit fields are exact integer strings; preserve their precision. Requires trading_credentials or orders scope.",
+    "description": "Inspect recorded fund accounting periods, NAV fields, subscriptions, redemptions, and P&L when available. Monetary minor-unit fields are exact integer strings. Requires trading_credentials or orders scope.",
     "annotations": {
       "readOnlyHint": true,
       "destructiveHint": false,
@@ -299,7 +299,7 @@
   {
     "name": "list_orders",
     "title": "List Orders",
-    "description": "List trading orders. Filter by status, symbol, side, strategy, or client_order_id. After an unknown submission outcome, use the original client_order_id to reconcile; an empty or incomplete result does not prove the order was never submitted.",
+    "description": "List trading orders. Filter by status, symbol, side, strategy, or client_order_id. Filtering by the original client_order_id reconciles an order whose submission outcome is unknown; an empty or incomplete result does not prove the order was never submitted.",
     "annotations": {
       "readOnlyHint": true,
       "destructiveHint": false,
@@ -310,7 +310,7 @@
   {
     "name": "list_overlays",
     "title": "List Overlays",
-    "description": "List your overlay strategies with their full configuration: policy (objective, hedge ratio, tolerance band, hedge instruments, benchmark, rebalance trigger, notes) and targets (strategies or broker accounts, with weights). configured is true when an overlay has a policy and at least one target. One read, no market data; for hedge status and drift use get_overlay_exposure. The platform returns at most 200 overlays, ordered by title; truncated says whether more exist. Requires the strategies scope.",
+    "description": "List your overlay strategies with their full configuration: policy (objective, hedge ratio, tolerance band, hedge instruments, benchmark, rebalance trigger, notes) and targets (strategies or broker accounts, with weights). configured is true when an overlay has a policy and at least one target. One read, no market data; hedge status and drift come from get_overlay_exposure. The platform returns at most 200 overlays, ordered by title; truncated says whether more exist. Requires the strategies scope.",
     "annotations": {
       "readOnlyHint": true,
       "destructiveHint": false,
@@ -321,7 +321,7 @@
   {
     "name": "list_positions",
     "title": "List Positions",
-    "description": "List one page of portfolio positions. Saxo Bank, tastytrade and Kalshi positions are read live from the broker; a broker that could not be read is named in account_errors, never returned as an empty book. Continue with offset until a short page is returned before concluding a portfolio review.",
+    "description": "List one page of portfolio positions. Saxo Bank, tastytrade and Kalshi positions are read live from the broker; a broker that could not be read is named in account_errors, never returned as an empty book. A page shorter than the requested limit is the last page.",
     "annotations": {
       "readOnlyHint": true,
       "destructiveHint": false,
@@ -376,7 +376,7 @@
   {
     "name": "place_order",
     "title": "Place Order",
-    "description": "Place an order using a tradable account from list_accounts (pass its account_id and its id as broker_credential_id). Check its broker and environment; live accounts can trade real money. Stop orders and time-in-force support depend on the broker. Saxo Bank, tastytrade and Kalshi orders run through the CPZ gateway (pre-trade guard, margin check, idempotency). After a timeout, inspect list_orders for the client_order_id before retrying; submission may have succeeded.",
+    "description": "Place an order on a tradable account: account_id and broker_credential_id are the account_id and id fields list_accounts returns for it. Live accounts trade real money. Stop orders and time-in-force support depend on the broker. Saxo Bank, tastytrade and Kalshi orders run through the CPZ gateway (pre-trade guard, margin check, idempotency). A timeout leaves the outcome unknown: the order may have been submitted, and list_orders filtered by client_order_id shows what CPZAI recorded.",
     "annotations": {
       "readOnlyHint": false,
       "destructiveHint": true,
@@ -405,7 +405,7 @@
   {
     "name": "update_strategy",
     "title": "Update Strategy",
-    "description": "Update an existing strategy. Pass only the fields to change.",
+    "description": "Update an existing strategy. Only the fields given are changed.",
     "annotations": {
       "readOnlyHint": false,
       "destructiveHint": true

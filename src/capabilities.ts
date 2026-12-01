@@ -5,9 +5,14 @@ const BASE_INSTRUCTIONS = `CPZAI provides user-scoped trading and research tools
 
 const COMPACT_INSTRUCTIONS = `This endpoint advertises a compact surface. tools/list carries every state-changing tool plus the everyday reads; the remaining read-only tools load on demand. Call search_tools to find them; it returns each match with its full input schema. Then invoke the match with call_tool. call_tool dispatches read-only tools only; anything that places orders, executes strategies, or writes credentials or webhooks is advertised under its own name and must be called directly. Read cpzai://guides/discovery for the categories and the search conventions. An empty search result means no tool matched that wording, never that the capability is absent.`;
 
+const ORDER_FREE_INSTRUCTIONS = `This endpoint does not place orders or run strategies: place_order and execute_strategy are not available here. Every other tool is.`;
+
 /** Server instructions, which differ by endpoint: see ToolMode in server.ts. */
-export function serverInstructions(mode: 'full' | 'compact' = 'full'): string {
-  return mode === 'compact' ? `${BASE_INSTRUCTIONS}\n\n${COMPACT_INSTRUCTIONS}` : BASE_INSTRUCTIONS;
+export function serverInstructions(mode: 'full' | 'compact' = 'full', orders = true): string {
+  const parts = [BASE_INSTRUCTIONS];
+  if (mode === 'compact') parts.push(COMPACT_INSTRUCTIONS);
+  if (!orders) parts.push(ORDER_FREE_INSTRUCTIONS);
+  return parts.join('\n\n');
 }
 
 const TOOL_USAGE = `# CPZAI tool usage
