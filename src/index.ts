@@ -75,6 +75,12 @@ app.get(
     res.json(getProtectedResourceMetadata());
   },
 );
+// The order-free endpoint is its own protected resource: its metadata names
+// /mcp/research, because a client checks that the metadata names the URL it
+// connected to.
+app.get('/.well-known/oauth-protected-resource/mcp/research', cors, (_req, res) => {
+  res.json(getProtectedResourceMetadata('/mcp/research'));
+});
 
 app.options('/oauth/register', cors, (_req, res) => res.sendStatus(204));
 app.post('/oauth/register', cors, (req, res) => {
@@ -407,13 +413,32 @@ function requestsToolList(body: unknown): boolean {
   return messages.some(message => (message as { method?: unknown } | null)?.method === 'tools/list');
 }
 
-app.options(['/mcp', '/mcp/compact'], cors, (_req, res) => res.sendStatus(204));
+/**
+ * The three MCP endpoints. /mcp advertises every tool; /mcp/compact hands most
+ * reads to search_tools/call_tool; /mcp/research is /mcp without the tools
+ * that send orders (ORDER_TOOLS), and is the address the Claude connector
+ * directory lists.
+ */
+const MCP_PATHS = ['/mcp', '/mcp/compact', '/mcp/research'];
+
+function endpointFor(path: string) {
+  return {
+    mode: path === '/mcp/compact' ? 'compact' as const : 'full' as const,
+    orders: path !== '/mcp/research',
+    resourceMetadata: path === '/mcp/research'
+      ? '/.well-known/oauth-protected-resource/mcp/research'
+      : '/.well-known/oauth-protected-resource',
+  };
+}
+
+app.options(MCP_PATHS, cors, (_req, res) => res.sendStatus(204));
 
 // Two paths, one handler. /mcp/compact advertises a small surface and hands
 // the rest to search_tools/call_tool; /mcp advertises everything. The mode is
 // the URL rather than a header so that a client's cached tool list can never
 // belong to a different surface than the one it is calling.
-app.post(['/mcp', '/mcp/compact'], cors, async (req, res, next) => {
+app.post(MCP_PATHS, cors, async (req, res, next) => {
+  const endpoint = endpointFor(req.path);
   // Challenge unauthenticated requests at the HTTP layer (MCP auth spec).
   // Returning 200 with in-band tool errors — the old behavior — meant OAuth-
   // capable clients never learned they should authenticate, so the only way
@@ -424,7 +449,7 @@ app.post(['/mcp', '/mcp/compact'], cors, async (req, res, next) => {
       .status(401)
       .set(
         'WWW-Authenticate',
-        `Bearer realm="CPZAI MCP", resource_metadata="${process.env.MCP_BASE_URL || 'https://mcp.cpz-lab.com'}/.well-known/oauth-protected-resource"`,
+        `Bearer realm="CPZAI MCP", resource_metadata="${process.env.MCP_BASE_URL || 'https://mcp.cpz-lab.com'}${endpoint.resourceMetadata}"`,
       )
       .set('Access-Control-Expose-Headers', 'WWW-Authenticate')
       .json({
@@ -442,13 +467,12 @@ app.post(['/mcp', '/mcp/compact'], cors, async (req, res, next) => {
     ? await resolveScopes(creds.apiKey, creds.apiSecret, typeof req.headers['x-request-id'] === 'string' ? req.headers['x-request-id'] : undefined)
     : null;
 
-  const mode = req.path === '/mcp/compact' ? 'compact' : 'full';
 
   // `legacy: 'stateless'` is what lets one endpoint answer both eras: a
   // 2026-07-28 client gets the modern path (server/discover, cacheable list
   // results, no handshake), and an initialize-based client on 2025-11-25 or
   // 2025-06-18 is served exactly as before.
-  const handler = createMcpHandler(() => createMcpServer(req, { mode, scopes }), {
+  const handler = createMcpHandler(() => createMcpServer(req, { mode: endpoint.mode, scopes, orders: endpoint.orders }), {
     legacy: 'stateless',
     onerror: error => console.error('[mcp] handler error', {
       message: error.message,
@@ -466,11 +490,11 @@ app.post(['/mcp', '/mcp/compact'], cors, async (req, res, next) => {
   }
 });
 
-app.get(['/mcp', '/mcp/compact'], cors, async (_req, res) => {
+app.get(MCP_PATHS, cors, async (_req, res) => {
   res.writeHead(405).end(JSON.stringify({ error: 'Method not allowed. Use POST for Streamable HTTP.' }));
 });
 
-app.delete(['/mcp', '/mcp/compact'], cors, async (_req, res) => {
+app.delete(MCP_PATHS, cors, async (_req, res) => {
   res.writeHead(405).end(JSON.stringify({ error: 'Method not allowed. Sessions are stateless.' }));
 });
 

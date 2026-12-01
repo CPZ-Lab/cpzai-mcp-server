@@ -117,7 +117,7 @@ export function registerTools(server: McpServer, req: Request) {
 
   server.registerTool('update_strategy', {
     title: 'Update Strategy',
-    description: 'Update an existing strategy. Pass only the fields to change.',
+    description: 'Update an existing strategy. Only the fields given are changed.',
     inputSchema: z.object({
       id: identifier.describe('Strategy UUID'),
       title: z.string().optional(),
@@ -162,7 +162,7 @@ export function registerTools(server: McpServer, req: Request) {
 
   server.registerTool('list_orders', {
     title: 'List Orders',
-    description: 'List trading orders. Filter by status, symbol, side, strategy, or client_order_id. After an unknown submission outcome, use the original client_order_id to reconcile; an empty or incomplete result does not prove the order was never submitted.',
+    description: 'List trading orders. Filter by status, symbol, side, strategy, or client_order_id. Filtering by the original client_order_id reconciles an order whose submission outcome is unknown; an empty or incomplete result does not prove the order was never submitted.',
     inputSchema: z.object({
       status: z.string().optional(),
       symbol: symbol.optional(),
@@ -189,7 +189,7 @@ export function registerTools(server: McpServer, req: Request) {
 
   server.registerTool('place_order', {
     title: 'Place Order',
-    description: 'Place an order using a tradable account from list_accounts (pass its account_id and its id as broker_credential_id). Check its broker and environment; live accounts can trade real money. Stop orders and time-in-force support depend on the broker. Saxo Bank, tastytrade and Kalshi orders run through the CPZ gateway (pre-trade guard, margin check, idempotency). After a timeout, inspect list_orders for the client_order_id before retrying; submission may have succeeded.',
+    description: 'Place an order on a tradable account: account_id and broker_credential_id are the account_id and id fields list_accounts returns for it. Live accounts trade real money. Stop orders and time-in-force support depend on the broker. Saxo Bank, tastytrade and Kalshi orders run through the CPZ gateway (pre-trade guard, margin check, idempotency). A timeout leaves the outcome unknown: the order may have been submitted, and list_orders filtered by client_order_id shows what CPZAI recorded.',
     inputSchema: z.object({
       account_id: z.string().trim().min(1).describe('Trading account ID from list_accounts'),
       broker_credential_id: identifier.describe('Tradable broker credential ID from list_accounts'),
@@ -201,7 +201,7 @@ export function registerTools(server: McpServer, req: Request) {
       stop_price: z.number().finite().positive().optional().describe('Trigger price; required for stop and stop_limit orders. Broker support varies.'),
       time_in_force: z.literal('day').optional().describe('Day orders only; other durations are not consistently supported by all routes'),
       client_order_id: z.string().trim().min(1).max(50).regex(/^[A-Za-z0-9._:-]+$/).optional()
-        .describe('Your order identity (max 50 characters). End-to-end retry deduplication is not guaranteed. Set it before submitting so it is known even if the call times out. Do not resubmit after an unknown outcome: reconcile with list_orders using this client_order_id and the broker first. A gateway-assigned identity may be unavailable if its reply is lost.'),
+        .describe('Your order identity (max 50 characters). End-to-end retry deduplication is not guaranteed. Set before submission, it stays known even if the call times out. After an unknown outcome the order may already be at the broker; list_orders with this client_order_id shows what CPZAI recorded. A gateway-assigned identity may be unavailable if its reply is lost.'),
       position_effect: z.enum(['open', 'close']).optional()
         .describe('Options on tastytrade: "open" confirms a sell-to-open (writing an option). A sell of an option the account does not hold is refused without it.'),
     }),
@@ -223,7 +223,7 @@ export function registerTools(server: McpServer, req: Request) {
 
   server.registerTool('list_positions', {
     title: 'List Positions',
-    description: 'List one page of portfolio positions. Saxo Bank, tastytrade and Kalshi positions are read live from the broker; a broker that could not be read is named in account_errors, never returned as an empty book. Continue with offset until a short page is returned before concluding a portfolio review.',
+    description: 'List one page of portfolio positions. Saxo Bank, tastytrade and Kalshi positions are read live from the broker; a broker that could not be read is named in account_errors, never returned as an empty book. A page shorter than the requested limit is the last page.',
     inputSchema: z.object({
       account_id: z.string().optional(),
       broker: z.string().optional().describe('Filter by broker (for example tastytrade)'),

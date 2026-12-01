@@ -4,9 +4,9 @@ The copy and facts for a CPZAI listing in Anthropic's Connectors Directory, in t
 
 ## Connection
 
-- Server URL: `https://mcp.cpz-lab.com/mcp`
+- Server URL: `https://mcp.cpz-lab.com/mcp/research`, the order-free endpoint: every tool except `place_order` and `execute_strategy`. The directory's compliance step asks for confirmation that the server does not transfer money or financial assets on a user's behalf, and this endpoint makes that true.
 - Transport: stateless Streamable HTTP
-- One URL for every user.
+- One URL for every user. `https://mcp.cpz-lab.com/mcp` keeps the order tools for anyone who adds it as a custom connector.
 
 ## Listing
 
@@ -14,15 +14,15 @@ The copy and facts for a CPZAI listing in Anthropic's Connectors Directory, in t
 - **URL slug:** `cpzai` (permanent once published)
 - **One-liner:**
 
-  > Work with your systematic trading book from Claude: strategies, saved backtests, broker accounts, positions, market data, risk and orders, under the permissions you approve.
+  > Work with your systematic trading book from Claude: strategies, saved backtests, broker accounts, positions, orders and fills, market data and risk, under the permissions you approve.
 
 - **Description:**
 
   > CPZAI is an operating system for systematic trading: research, backtesting, risk and execution in one place. This connector gives Claude scoped access to your own CPZAI account.
   >
-  > Claude can list and read your strategies and their code, inspect saved backtest runs, list broker accounts, positions, orders and fills, pull quotes and historical bars, read and compute risk snapshots, review overlay hedges and read middle-office records. With your permission it can also create and update strategies, manage your watchlist and webhooks, and place orders through the brokers you have connected to CPZAI.
+  > Claude can list and read your strategies and their code, inspect saved backtest runs, list broker accounts, positions, orders and fills, pull quotes and historical bars, read and compute risk snapshots, review overlay hedges and read middle-office records. With your permission it can also create and update strategies, configure overlays, sync portfolios, and manage your watchlist, data connections and webhooks. This connector does not place orders or run strategies.
   >
-  > You sign in with your CPZAI account. No API key is shown or pasted. On the permissions screen you choose what the connection may do. Two controls are enforced by CPZAI itself, not by the assistant: limit the connection to paper accounts, or require your approval in CPZAI for every order before it is sent. Each approval of a connection sends a security notice to your account email, and you can revoke a connection at any time under Settings, API Keys.
+  > You sign in with your CPZAI account. No API key is shown or pasted. Each approval of a connection sends a security notice to your account email, and you can revoke a connection at any time under Settings, API Keys.
   >
   > Every tool states whether it only reads or can change something, so Claude can ask before it acts. The connection lists only the tools its permissions allow. Results are your own account data, returned as structured records with the provider's timestamps and currency units, and a failed or missing value is reported as such, never replaced with a zero.
 
@@ -34,7 +34,7 @@ The copy and facts for a CPZAI listing in Anthropic's Connectors Directory, in t
 
 ## Use cases
 
-- **Primary use cases:** portfolio and risk review across connected broker accounts; reading strategies and their saved backtests; pulling quotes and historical bars for analysis; order entry and reconciliation under the user's approval.
+- **Primary use cases:** portfolio and risk review across connected broker accounts; reading strategies and their saved backtests; pulling quotes and historical bars for analysis.
 - **What users need first:** a CPZAI account (`https://ai.cpz-lab.com`). Positions and orders need at least one broker connected in CPZAI. Paper accounts work.
 - **Reads, writes or both:** both.
 
@@ -66,14 +66,14 @@ Example prompts:
 
 ## Tools
 
-39 tools on `/mcp`, each with a title, a name of at most 64 characters and explicit `readOnlyHint` and `destructiveHint`. 27 only read; 12 can change something. Reads and writes are separate tools: there is no generic request tool. The full table is on the documentation page and in `tool-catalog.json`.
+37 tools on `/mcp/research`, each with a title, a name of at most 64 characters and explicit `readOnlyHint` and `destructiveHint`. 27 only read; 10 can change something. Reads and writes are separate tools: there is no generic request tool. Tool descriptions state facts and carry no instructions to the model; workflow guidance lives in the server's usage guide resource. The full table is on the documentation page and in `tool-catalog.json`.
 
-Tools that can send an order to a broker: `place_order` and `execute_strategy`. Both are marked destructive and never read-only, and neither is reachable through the `call_tool` dispatcher on `/mcp/compact`.
+Tools that can send an order to a broker: none on `/mcp/research`. `place_order` and `execute_strategy` exist only on `/mcp` and `/mcp/compact`, where both are marked destructive and never read-only.
 
 ## Before submitting
 
-- [ ] Version 1.5.0 or later is live: `https://mcp.cpz-lab.com/favicon.ico` returns an icon and `/docs` returns the documentation page.
-- [ ] Privacy policy reviewed. Section 5 describes token storage as it worked before tokens became sealed and stateless.
+- [x] Version 1.5.0 or later is live: `https://mcp.cpz-lab.com/favicon.ico` returns an icon and `/docs` returns the documentation page.
+- [x] Privacy policy reviewed and corrected (token handling and revocation), live 2026-12-01.
 - [ ] Every tool exercised once through the MCP Inspector or as a custom connector in Claude, as the portal's last step asks.
 - [ ] A test account with sample data on a paper broker account is ready for a reviewer. Its credentials go to the reviewer by email, never into the portal.
-- [ ] The directory policy's financial transactions clause is read against the order tools, and against any crypto venue reachable through a connected broker. The portal has a separate acknowledgment for it; `mcp-review@anthropic.com` answers questions before submission.
+- [x] Financial transactions: the listing uses `/mcp/research`, which has no order tools (decided 2026-12-01).

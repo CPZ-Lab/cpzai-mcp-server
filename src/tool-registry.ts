@@ -76,6 +76,14 @@ export function advertise(server: McpServer, tools: CapturedTool[]) {
   }
 }
 
+/**
+ * Tools that send an order to a broker, directly or by running strategy code
+ * that can. The order-free endpoint (/mcp/research) leaves these out, which is
+ * what lets CPZAI be listed in a connector directory whose policy excludes
+ * software that moves financial assets on a user's behalf.
+ */
+export const ORDER_TOOLS: ReadonlySet<string> = new Set(['place_order', 'execute_strategy']);
+
 export function isReadOnly(tool: CapturedTool): boolean {
   return tool.config.annotations?.readOnlyHint === true;
 }
