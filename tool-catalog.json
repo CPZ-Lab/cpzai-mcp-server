@@ -4,6 +4,7 @@
     "title": "Add to Watchlist",
     "description": "Add a ticker to your watchlist. 10 symbols at most; a symbol already on it is refused rather than duplicated.",
     "annotations": {
+      "title": "Add to Watchlist",
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": true,
@@ -15,6 +16,7 @@
     "title": "Cash Summary",
     "description": "Cash, buying power and equity per connected account as last recorded by the metrics sync, with as_of and stale (older than a day). An account without a balance source says coverage: no_balance_source. Totals cover only accounts with a balance in one currency. This is not a live broker read and never estimates.",
     "annotations": {
+      "title": "Cash Summary",
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true,
@@ -26,6 +28,7 @@
     "title": "Compute Risk",
     "description": "Compute a fresh risk snapshot for the portfolio. Returns VaR, Sharpe, drawdown, exposures, and risk score.",
     "annotations": {
+      "title": "Compute Risk",
       "readOnlyHint": false,
       "destructiveHint": true
     }
@@ -35,6 +38,7 @@
     "title": "Configure Overlay",
     "description": "Make a strategy an overlay, or change or remove its overlay configuration, in one atomic write. role overlay needs a policy and at least one target, and REPLACES the whole policy and target list: policy fields you omit take their defaults (hedge_ratio 1, tolerance_band 0.1, rebalance_trigger band, no hedge instruments, no notes) and targets you do not list are removed. list_overlays returns the current configuration. role alpha removes the policy and targets and makes it an ordinary strategy again. Becoming an overlay turns short selling on for the strategy. Places no order, but changes what the overlay hedges from its next run. Requires the strategies scope.",
     "annotations": {
+      "title": "Configure Overlay",
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": true
@@ -45,6 +49,7 @@
     "title": "Create Data Connection",
     "description": "Store a data-provider API key. The credential is encrypted server-side and can never be read back. One connection per provider.",
     "annotations": {
+      "title": "Create Data Connection",
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": false
@@ -55,6 +60,7 @@
     "title": "Create Strategy",
     "description": "Create a new trading strategy.",
     "annotations": {
+      "title": "Create Strategy",
       "readOnlyHint": false,
       "destructiveHint": true
     }
@@ -64,6 +70,7 @@
     "title": "Create Webhook",
     "description": "Subscribe to CPZAI events via webhook. Returns the signing secret once, so save it.",
     "annotations": {
+      "title": "Create Webhook",
       "readOnlyHint": false,
       "destructiveHint": true
     }
@@ -73,6 +80,7 @@
     "title": "Delete Webhook",
     "description": "Remove a webhook subscription.",
     "annotations": {
+      "title": "Delete Webhook",
       "readOnlyHint": false,
       "destructiveHint": true
     }
@@ -82,6 +90,7 @@
     "title": "Execute Strategy",
     "description": "Execute a strategy on the Python backend. Returns execution results.",
     "annotations": {
+      "title": "Execute Strategy",
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": false
@@ -92,6 +101,7 @@
     "title": "Export Transactions",
     "description": "List your fills (filled and partially filled orders) by fill time, for statements and tax preparation. quantity is what filled and gross_amount is null when the fill price is not on record; nothing is defaulted to zero. Pages like every list. For a CSV file, call GET /transactions?format=csv on the REST API with the same filters.",
     "annotations": {
+      "title": "Export Transactions",
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true,
@@ -103,6 +113,7 @@
     "title": "Get Backtest Result",
     "description": "Inspect one saved backtest run, including its configuration, result, code, and verification fields when available. Does not run a new backtest. Requires the strategies scope.",
     "annotations": {
+      "title": "Get Backtest Result",
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true,
@@ -114,6 +125,7 @@
     "title": "Get Backtest Results",
     "description": "List backtest run results, optionally filtered by strategy.",
     "annotations": {
+      "title": "Get Backtest Results",
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true,
@@ -125,6 +137,7 @@
     "title": "Get Historical Bars",
     "description": "Fetch historical OHLCV bars for one or more symbols. Supports intraday (1Min–4Hour) and daily/weekly/monthly timeframes over a date range: the historical data the real-time quote tool cannot provide.",
     "annotations": {
+      "title": "Get Historical Bars",
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true,
@@ -136,6 +149,7 @@
     "title": "Get Data File",
     "description": "Get one uploaded dataset’s metadata, including column information and storage path. Does not download the file. Requires the data scope.",
     "annotations": {
+      "title": "Get Data File",
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true,
@@ -147,6 +161,7 @@
     "title": "Get Market Data",
     "description": "Fetch real-time market data (price, bid/ask, volume) for one or more symbols.",
     "annotations": {
+      "title": "Get Market Data",
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true,
@@ -158,6 +173,7 @@
     "title": "Get Order",
     "description": "Read one stored order record, including its reconciled status and fill fields. This is platform state, not a fresh broker query. Requires the orders scope.",
     "annotations": {
+      "title": "Get Order",
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true,
@@ -169,6 +185,7 @@
     "title": "Get Overlay Exposure",
     "description": "Resolve one overlay strategy's hedge: what its targets (strategies or broker accounts) carry, what the overlay itself holds, the combined book, and how far the hedge is from policy (objective, target ratio, tolerance band, current ratio, drift, advisory suggested order), plus hedge effectiveness and base/overlay/combined P&L. When complete is false a price or price history is missing: the hedge ratio and suggested order are withheld (null) and never estimated. Read-only; places no order. Requires the strategies scope.",
     "annotations": {
+      "title": "Get Overlay Exposure",
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true,
@@ -180,6 +197,7 @@
     "title": "Get Profile",
     "description": "Get the current authenticated user profile.",
     "annotations": {
+      "title": "Get Profile",
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true,
@@ -191,6 +209,7 @@
     "title": "Get Risk Snapshot",
     "description": "Inspect one saved portfolio risk snapshot and its recorded exposures, risk contributions, and analytics when available. Does not compute fresh risk. Requires trading_credentials or orders scope.",
     "annotations": {
+      "title": "Get Risk Snapshot",
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true,
@@ -202,6 +221,7 @@
     "title": "Get Strategy",
     "description": "Get a specific strategy by ID.",
     "annotations": {
+      "title": "Get Strategy",
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true,
@@ -213,6 +233,7 @@
     "title": "List Accounts",
     "description": "List connected trading accounts (broker credentials). Sensitive fields excluded.",
     "annotations": {
+      "title": "List Accounts",
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true,
@@ -224,6 +245,7 @@
     "title": "List OTC Cash Flows",
     "description": "Inspect recorded OTC cash flows and settlement state. Date filters apply to payment_date. amount_minor is an exact integer string. Requires trading_credentials or orders scope.",
     "annotations": {
+      "title": "List OTC Cash Flows",
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true,
@@ -235,6 +257,7 @@
     "title": "List Data Connections",
     "description": "List the user's configured data-provider connections. Credentials are never returned.",
     "annotations": {
+      "title": "List Data Connections",
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true,
@@ -246,6 +269,7 @@
     "title": "List Data Files",
     "description": "Discover your uploaded datasets and their schema metadata, row counts, file types, and processing status. Returns metadata, not file contents. Requires the data scope.",
     "annotations": {
+      "title": "List Data Files",
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true,
@@ -257,6 +281,7 @@
     "title": "List OTC Deals",
     "description": "List middle-office OTC deal records in your personal or entity book. LIVE status includes DRAFT and CONFIRMED deals. Requires trading_credentials or orders scope.",
     "annotations": {
+      "title": "List OTC Deals",
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true,
@@ -268,6 +293,7 @@
     "title": "List OTC Fund Periods",
     "description": "Inspect recorded fund accounting periods, NAV fields, subscriptions, redemptions, and P&L when available. Monetary minor-unit fields are exact integer strings. Requires trading_credentials or orders scope.",
     "annotations": {
+      "title": "List OTC Fund Periods",
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true,
@@ -279,6 +305,7 @@
     "title": "List OTC Journal Entries",
     "description": "Inspect middle-office ledger entry headers and audit hashes. Date filters apply to entry_date. Returns headers, not journal line items or a balance calculation. Requires trading_credentials or orders scope.",
     "annotations": {
+      "title": "List OTC Journal Entries",
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true,
@@ -290,6 +317,7 @@
     "title": "List OTC Lifecycle Events",
     "description": "Inspect scheduled OTC lifecycle events, their required inputs, dates, and processing status. Date filters apply to event_date. Requires trading_credentials or orders scope.",
     "annotations": {
+      "title": "List OTC Lifecycle Events",
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true,
@@ -301,6 +329,7 @@
     "title": "List Orders",
     "description": "List trading orders. Filter by status, symbol, side, strategy, or client_order_id. Filtering by the original client_order_id reconciles an order whose submission outcome is unknown; an empty or incomplete result does not prove the order was never submitted.",
     "annotations": {
+      "title": "List Orders",
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true,
@@ -312,6 +341,7 @@
     "title": "List Overlays",
     "description": "List your overlay strategies with their full configuration: policy (objective, hedge ratio, tolerance band, hedge instruments, benchmark, rebalance trigger, notes) and targets (strategies or broker accounts, with weights). configured is true when an overlay has a policy and at least one target. One read, no market data; hedge status and drift come from get_overlay_exposure. The platform returns at most 200 overlays, ordered by title; truncated says whether more exist. Requires the strategies scope.",
     "annotations": {
+      "title": "List Overlays",
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true,
@@ -323,6 +353,7 @@
     "title": "List Positions",
     "description": "List one page of portfolio positions. Saxo Bank, tastytrade and Kalshi positions are read live from the broker; a broker that could not be read is named in account_errors, never returned as an empty book. A page shorter than the requested limit is the last page.",
     "annotations": {
+      "title": "List Positions",
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true,
@@ -334,6 +365,7 @@
     "title": "List Risk Snapshots",
     "description": "List historical risk snapshots.",
     "annotations": {
+      "title": "List Risk Snapshots",
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true,
@@ -345,6 +377,7 @@
     "title": "List Strategies",
     "description": "List all trading strategies. Supports filtering by status, type, and title search.",
     "annotations": {
+      "title": "List Strategies",
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true,
@@ -356,6 +389,7 @@
     "title": "List Watchlist",
     "description": "List the symbols on your watchlist (the dashboard card; 10 symbols at most). Each entry has the id remove_from_watchlist takes.",
     "annotations": {
+      "title": "List Watchlist",
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true,
@@ -367,6 +401,7 @@
     "title": "List Webhooks",
     "description": "List a page of configured webhook subscriptions. Signing secrets are excluded.",
     "annotations": {
+      "title": "List Webhooks",
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true,
@@ -378,6 +413,7 @@
     "title": "Place Order",
     "description": "Place an order on a tradable account: account_id and broker_credential_id are the account_id and id fields list_accounts returns for it. Live accounts trade real money. Stop orders and time-in-force support depend on the broker. Saxo Bank, tastytrade and Kalshi orders run through the CPZ gateway (pre-trade guard, margin check, idempotency). A timeout leaves the outcome unknown: the order may have been submitted, and list_orders filtered by client_order_id shows what CPZAI recorded.",
     "annotations": {
+      "title": "Place Order",
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": false
@@ -388,6 +424,7 @@
     "title": "Remove from Watchlist",
     "description": "Remove an entry from your watchlist by the id list_watchlist returned.",
     "annotations": {
+      "title": "Remove from Watchlist",
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": true
@@ -398,6 +435,7 @@
     "title": "Sync Portfolio",
     "description": "Trigger a portfolio sync across all connected broker accounts.",
     "annotations": {
+      "title": "Sync Portfolio",
       "readOnlyHint": false,
       "destructiveHint": true
     }
@@ -407,6 +445,7 @@
     "title": "Update Strategy",
     "description": "Update an existing strategy. Only the fields given are changed.",
     "annotations": {
+      "title": "Update Strategy",
       "readOnlyHint": false,
       "destructiveHint": true
     }

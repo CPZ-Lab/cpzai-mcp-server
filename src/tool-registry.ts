@@ -68,11 +68,21 @@ export function withOutputSchema(tool: CapturedTool): CapturedToolConfig {
   return outputSchema ? { ...tool.config, outputSchema } : tool.config;
 }
 
+/**
+ * The tool's title copied into annotations.title as well. MCP has both; the
+ * Claude connector directory reads annotations.title and flags every tool
+ * without one, while other clients read the top-level title. One source.
+ */
+export function withAnnotationTitle(config: CapturedToolConfig): CapturedToolConfig {
+  if (!config.title || config.annotations?.title) return config;
+  return { ...config, annotations: { ...config.annotations, title: config.title } };
+}
+
 /** Replay captured tools onto a real server, in capture order. */
 export function advertise(server: McpServer, tools: CapturedTool[]) {
   for (const tool of tools) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (server as any).registerTool(tool.name, withOutputSchema(tool), tool.handler);
+    (server as any).registerTool(tool.name, withAnnotationTitle(withOutputSchema(tool)), tool.handler);
   }
 }
 
