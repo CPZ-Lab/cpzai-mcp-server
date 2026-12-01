@@ -2,13 +2,29 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "com.cpz-lab.mcp/cpzai",
   "title": "CPZAI",
-  "description": "Manage strategies, inspect saved backtests, trade, and review portfolio and middle-office data.",
+  "description": "Systematic trading operating system: strategies, backtests, accounts, positions, market data, risk, orders.",
   "websiteUrl": "https://ai.cpz-lab.com",
+  "icons": [
+    {
+      "src": "https://mcp.cpz-lab.com/icon.svg",
+      "mimeType": "image/svg+xml",
+      "sizes": [
+        "any"
+      ]
+    },
+    {
+      "src": "https://mcp.cpz-lab.com/icon-512.png",
+      "mimeType": "image/png",
+      "sizes": [
+        "512x512"
+      ]
+    }
+  ],
   "repository": {
     "url": "https://github.com/CPZ-Lab/cpzai-mcp-server",
     "source": "github"
   },
-  "version": "1.2.0",
+  "version": "1.5.0",
   "remotes": [
     {
       "type": "streamable-http",

@@ -16,6 +16,7 @@ import {
 import { renderConsentPage } from './consent-page.js';
 import { renderPrivacyPolicy } from './privacy-page.js';
 import { callRestApi } from './api-client.js';
+import { registerBrandRoutes, SERVER_VERSION } from './brand.js';
 
 const PORT = parseInt(process.env.PORT || '3001', 10);
 
@@ -23,7 +24,7 @@ if (process.env.SENTRY_DSN) {
   Sentry.init({
     dsn: process.env.SENTRY_DSN,
     environment: process.env.NODE_ENV || 'production',
-    release: process.env.SENTRY_RELEASE || 'cpzai-mcp-server@1.4.0',
+    release: process.env.SENTRY_RELEASE || `cpzai-mcp-server@${SERVER_VERSION}`,
     tracesSampleRate: 0.2,
     profilesSampleRate: 0.1,
   });
@@ -42,8 +43,12 @@ function cors(_req: express.Request, res: express.Response, next: express.NextFu
 }
 
 app.get('/health', (_req, res) => {
-  res.json({ status: 'ok', service: 'cpzai-mcp-server', timestamp: new Date().toISOString() });
+  res.json({ status: 'ok', service: 'cpzai-mcp-server', version: SERVER_VERSION, timestamp: new Date().toISOString() });
 });
+
+// The connector's public face: root page, documentation and the icon paths a
+// client or favicon crawler probes when it draws this server in its UI.
+registerBrandRoutes(app);
 
 // Domain ownership proof for the MCP Registry (registry.modelcontextprotocol.io).
 // The registry fetches this file and verifies a signed timestamp against the

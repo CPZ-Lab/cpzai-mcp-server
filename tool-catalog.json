@@ -26,7 +26,8 @@
     "title": "Compute Risk",
     "description": "Compute a fresh risk snapshot for the portfolio. Returns VaR, Sharpe, drawdown, exposures, and risk score.",
     "annotations": {
-      "readOnlyHint": false
+      "readOnlyHint": false,
+      "destructiveHint": true
     }
   },
   {
@@ -45,6 +46,7 @@
     "description": "Store a data-provider API key. The credential is encrypted server-side and can never be read back. One connection per provider.",
     "annotations": {
       "readOnlyHint": false,
+      "destructiveHint": true,
       "idempotentHint": false
     }
   },
@@ -53,15 +55,17 @@
     "title": "Create Strategy",
     "description": "Create a new trading strategy.",
     "annotations": {
-      "readOnlyHint": false
+      "readOnlyHint": false,
+      "destructiveHint": true
     }
   },
   {
     "name": "create_webhook",
     "title": "Create Webhook",
-    "description": "Subscribe to platform events via webhook. Returns the signing secret (save it — shown once).",
+    "description": "Subscribe to CPZAI events via webhook. Returns the signing secret once, so save it.",
     "annotations": {
-      "readOnlyHint": false
+      "readOnlyHint": false,
+      "destructiveHint": true
     }
   },
   {
@@ -69,6 +73,7 @@
     "title": "Delete Webhook",
     "description": "Remove a webhook subscription.",
     "annotations": {
+      "readOnlyHint": false,
       "destructiveHint": true
     }
   },
@@ -77,6 +82,7 @@
     "title": "Execute Strategy",
     "description": "Execute a strategy on the Python backend. Returns execution results.",
     "annotations": {
+      "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": false
     }
@@ -117,7 +123,7 @@
   {
     "name": "get_bars",
     "title": "Get Historical Bars",
-    "description": "Fetch historical OHLCV bars for one or more symbols. Supports intraday (1Min–4Hour) and daily/weekly/monthly timeframes over a date range — the historical data the real-time quote tool cannot provide.",
+    "description": "Fetch historical OHLCV bars for one or more symbols. Supports intraday (1Min–4Hour) and daily/weekly/monthly timeframes over a date range: the historical data the real-time quote tool cannot provide.",
     "annotations": {
       "readOnlyHint": true,
       "destructiveHint": false,
@@ -372,6 +378,7 @@
     "title": "Place Order",
     "description": "Place an order using a tradable account from list_accounts (pass its account_id and its id as broker_credential_id). Check its broker and environment; live accounts can trade real money. Stop orders and time-in-force support depend on the broker. Saxo Bank, tastytrade and Kalshi orders run through the CPZ gateway (pre-trade guard, margin check, idempotency). After a timeout, inspect list_orders for the client_order_id before retrying; submission may have succeeded.",
     "annotations": {
+      "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": false
     }
@@ -381,6 +388,7 @@
     "title": "Remove from Watchlist",
     "description": "Remove an entry from your watchlist by the id list_watchlist returned.",
     "annotations": {
+      "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": true
     }
@@ -390,7 +398,8 @@
     "title": "Sync Portfolio",
     "description": "Trigger a portfolio sync across all connected broker accounts.",
     "annotations": {
-      "readOnlyHint": false
+      "readOnlyHint": false,
+      "destructiveHint": true
     }
   },
   {
@@ -398,7 +407,8 @@
     "title": "Update Strategy",
     "description": "Update an existing strategy. Pass only the fields to change.",
     "annotations": {
-      "readOnlyHint": false
+      "readOnlyHint": false,
+      "destructiveHint": true
     }
   }
 ]

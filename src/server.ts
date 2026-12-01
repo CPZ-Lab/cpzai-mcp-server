@@ -13,6 +13,7 @@ import { registerCapabilities, serverInstructions } from './capabilities.js';
 import { advertise, captureTools } from './tool-registry.js';
 import { advertisedTools, registerToolSearch } from './tool-search.js';
 import { isAllowed } from './scopes.js';
+import { serverIdentity } from './brand.js';
 
 /**
  * `full` advertises every tool, which is what a client with its own deferred
@@ -37,7 +38,7 @@ export interface ServerOptions {
 export function createMcpServer(req: Request, options: ToolMode | ServerOptions = {}) {
   const { mode = 'full', scopes = null } = typeof options === 'string' ? { mode: options } as ServerOptions : options;
 
-  const server = new McpServer({ name: 'cpzai-mcp-server', version: '1.4.0' }, {
+  const server = new McpServer(serverIdentity(), {
     instructions: serverInstructions(mode),
     // Serve the 2026-07-28 revision alongside every legacy one the SDK still
     // supports. A 2026-07-28 client gets the stateless path and server/discover;
