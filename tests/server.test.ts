@@ -27,7 +27,7 @@ describe('CPZAI MCP protocol', () => {
   });
 
   it('negotiates tools, resources, prompts and workflow instructions without an upstream request', async () => {
-    expect(client.getServerVersion()?.version).toBe('1.4.0');
+    expect(client.getServerVersion()?.version).toBe('1.5.0');
     expect(client.getInstructions()).toContain('unknown outcome');
     expect(client.getServerCapabilities()).toMatchObject({ tools: {}, resources: {}, prompts: {} });
     const { tools } = await client.listTools();

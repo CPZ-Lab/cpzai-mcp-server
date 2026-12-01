@@ -65,8 +65,9 @@ export function getProtectedResourceMetadata() {
     authorization_servers: [BASE_URL],
     scopes_supported: ['read', 'write', 'trade'],
     bearer_methods_supported: ['header'],
-    resource_name: 'CPZAI MCP Server',
-    resource_documentation: 'https://ai.cpz-lab.com',
+    resource_name: 'CPZAI',
+    resource_documentation: `${BASE_URL}/docs`,
+    resource_policy_uri: `${BASE_URL}/privacy`,
   };
 }
 
@@ -81,6 +82,8 @@ export function getOAuthMetadata() {
     token_endpoint_auth_methods_supported: ['client_secret_post', 'client_secret_basic', 'none'],
     code_challenge_methods_supported: ['S256'],
     scopes_supported: ['read', 'write', 'trade'],
+    service_documentation: `${BASE_URL}/docs`,
+    op_policy_uri: `${BASE_URL}/privacy`,
   };
 }
 
