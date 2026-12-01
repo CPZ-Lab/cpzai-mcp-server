@@ -121,11 +121,12 @@ app.get('/oauth/authorize', (_req, res) => {
     state: q.state,
     codeChallenge: q.code_challenge,
     codeChallengeMethod: q.code_challenge_method,
+    resource: q.resource,
   }));
 });
 
 app.post('/oauth/authorize', async (req, res) => {
-  const { client_id, redirect_uri, state, code_challenge, code_challenge_method, api_key, api_secret } = req.body;
+  const { client_id, redirect_uri, state, code_challenge, code_challenge_method, resource, api_key, api_secret } = req.body;
 
   // Reject an unregistered redirect_uri BEFORE minting a code or redirecting.
   if (client_id && redirect_uri && !isRedirectUriRegistered(client_id, redirect_uri)) {
@@ -150,6 +151,7 @@ app.post('/oauth/authorize', async (req, res) => {
       state,
       codeChallenge: code_challenge,
       codeChallengeMethod: code_challenge_method,
+      resource,
       error: 'Please provide both your API key and secret.',
     }));
     return;
@@ -163,6 +165,7 @@ app.post('/oauth/authorize', async (req, res) => {
       state,
       codeChallenge: code_challenge,
       codeChallengeMethod: code_challenge_method,
+      resource,
       // Only 401/403 actually mean "bad key". Reporting every upstream failure
       // as a credential problem sent users hunting for a key that was fine
       // while the real fault (a 404 from a misconfigured API base URL) stayed
