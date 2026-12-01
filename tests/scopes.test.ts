@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import type { Request } from 'express';
 import { createMcpServer } from '../src/server.js';
-import { clearScopeCache, isAllowed, resolveScopes, TOOL_SCOPES } from '../src/scopes.js';
+import { checkCredential, clearScopeCache, isAllowed, resolveScopes, TOOL_SCOPES } from '../src/scopes.js';
 
 const HEADERS = { 'x-cpz-key': 'test-key', 'x-cpz-secret': 'test-secret', 'x-request-id': 'mcp-test' };
 
@@ -162,5 +162,68 @@ describe('scope lookup', () => {
     vi.stubGlobal('fetch', fetchMock);
     expect(await resolveScopes('', '', 'req-6')).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('credential check', () => {
+  beforeEach(() => clearScopeCache());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    clearScopeCache();
+  });
+
+  it('reports a key the REST API rejects (revoked, unknown, expired), so the client is told to sign in again', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ error: 'API key not approved' }), { status: 401 }));
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await checkCredential('revoked', 'secret', 'req-r1')).toEqual({ status: 'rejected', httpStatus: 401 });
+    // Cached: a dead connector retrying does not hammer the REST API.
+    expect(await checkCredential('revoked', 'secret', 'req-r2')).toEqual({ status: 'rejected', httpStatus: 401 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(await resolveScopes('revoked', 'secret', 'req-r3')).toBeNull();
+  });
+
+  it('re-checks a rejected key after half a minute, sooner than a valid one', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-01T12:00:00Z'));
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ error: 'nope' }), { status: 401 }));
+    vi.stubGlobal('fetch', fetchMock);
+    await checkCredential('k', 's');
+    vi.setSystemTime(new Date('2026-12-01T12:00:29Z'));
+    await checkCredential('k', 's');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(new Date('2026-12-01T12:00:31Z'));
+    await checkCredential('k', 's');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([500, 502, 402, 403])('treats a %i from /me as unknown, never as a rejected key, and does not cache it', async status => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ error: 'x' }), { status }));
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await checkCredential('k', 's')).toEqual({ status: 'unknown' });
+    const afterFirst = fetchMock.mock.calls.length; // 5xx answers are retried by the API client
+    expect(await checkCredential('k', 's')).toEqual({ status: 'unknown' });
+    expect(fetchMock.mock.calls.length).toBeGreaterThan(afterFirst);
+  });
+
+  it('treats an unreachable REST API as unknown', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('fetch failed'); }));
+    expect(await checkCredential('k', 's')).toEqual({ status: 'unknown' });
+  });
+
+  it('reports a working key as valid with its scopes, from one cached lookup', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ data: { id: 'u1', scopes: ['read'] } }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const first = await checkCredential('k', 's');
+    expect(first.status).toBe('valid');
+    expect(first.status === 'valid' && [...(first.scopes ?? [])]).toEqual(['read']);
+    await checkCredential('k', 's');
+    await resolveScopes('k', 's');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
