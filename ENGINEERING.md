@@ -7,8 +7,10 @@ This repository is PUBLIC: code, docs, commit messages and PR text are world-rea
 
 The CPZAI MCP server: TypeScript (ESM, `strict`) on Express, the MCP server SDK v2 and zod 4.
 It turns MCP requests into calls to the CPZ REST API (the overlay tools use the cpz gateway)
-with the caller's own key, and runs the OAuth sign-in that seals that key into tokens. It holds
-no service-role key and stores no user data. One tool definition feeds three endpoints: `/mcp`
+with the caller's own key, and runs the OAuth sign-in that seals that key into tokens. The
+`/simons/stream` and `/simons/chat` routes (`src/index.ts`) forward the unsealed key and secret
+to `SIMONS_UPSTREAM_URL` (environment only; default: the gateway's Simons route). It holds no
+service-role key and stores no user data. One tool definition feeds three endpoints: `/mcp`
 (every tool), `/mcp/compact` (writes and a few reads; the rest through `search_tools` and
 `call_tool`) and `/mcp/research` (no `place_order` or `execute_strategy`).
 
@@ -17,9 +19,9 @@ no service-role key and stores no user data. One tool definition feeds three end
   then a Docker build. No workflow in this repository deploys.
 - GitHub Actions is currently billing-locked for the organization, so every workflow fails
   to start and CI does not run. Local checks (`npm run check`) are the gate.
-- The hosted endpoint is built and released outside this repository (owner only). Treat a
-  merge to `main` as something that can ship, and confirm what is live with a client's
-  `tools/list`, not from the README.
+- The hosted image is defined here (`Dockerfile`, `buildspec.yml`), but its build is started
+  and released outside this repository (owner only). Treat a merge to `main` as something that
+  can ship, and confirm what is live with a client's `tools/list`, not from the README.
 
 ## Setup
 
@@ -46,7 +48,7 @@ use the variables in the README's Local development table, and read Dangerous co
 | All tests | `npm test` |
 | One test file | `npx vitest run tests/oauth.test.ts` |
 | One test by name | `npx vitest run tests/oauth.test.ts -t "completes the full code flow"` |
-| Refresh the tool catalog | `npm run export:catalog` (rewrites `tool-catalog.json`) |
+| Refresh the tool catalog | `npm run export:catalog` (rewrites `tool-catalog.json`; also export it to the platform, below) |
 | Lint, format | None configured (no ESLint, Prettier or Biome). Follow the surrounding style. |
 
 `npm run check` runs the typecheck, then the vitest suite; it takes under 10 seconds here.
@@ -55,7 +57,9 @@ transpile `tests/` and `scripts/` without type checking.
 
 Docs are tested against the code. `tests/tool-catalog.test.ts` fails when `tool-catalog.json`
 differs from `tools/list` (rerun `npm run export:catalog` after changing a tool's name, title,
-description or annotations) or when a tool name is missing from the README.
+description or annotations) or when a tool name is missing from the README. Then export the
+same snapshot to the platform, whose docs test checks the public tool table (README, Scope and
+contributing): `npm run export:catalog -- --output <platform checkout>/src/lib/mcp-tool-catalog.json`.
 `tests/directory-listing.test.ts` checks the listing sheet in `docs/` against the server.
 
 ## Invariants
@@ -94,6 +98,8 @@ description or annotations) or when a tool name is missing from the README.
 
 - Pushing a `v*.*.*` tag, or dispatching `publish-mcp-registry.yml`: publishes `server.json`
   to the public MCP Registry. Owner only.
+- `npm publish`: `package.json` is not `private`, so it would try to publish `@cpzai/mcp-server`
+  to the npm registry. Owner only.
 - Building or releasing the hosted image (`Dockerfile`, `buildspec.yml`), or changing hosted
   secrets. Rotating `MCP_TOKEN_SECRET` signs every user out. Owner only.
 - Calling tools through a running server (`npm run dev`, `npm start`, `docker run`) with a
@@ -119,8 +125,8 @@ description or annotations) or when a tool name is missing from the README.
 
 Install once per clone: `prek install --allow-missing-config -t pre-commit -t pre-push`.
 Pre-commit runs conflict-marker, large-file (2 MB) and private-key checks plus `gitleaks` on
-staged changes; pre-push runs `npm run check`. Run them by hand with `prek run --all-files`
-and `prek run --all-files --stage pre-push`.
+staged changes; pre-push runs the large-file check and `npm run check`. Run them by hand with
+`prek run --all-files` and `prek run --all-files --stage pre-push`.
 
 Commit messages follow Conventional Commits, as most of `git log` does (`feat(mcp): ...`,
 `fix(oauth): ...`), with no AI attribution or tool co-author trailers. `.kata.toml` binds
