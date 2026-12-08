@@ -11,6 +11,9 @@ into tokens. Trust boundaries:
 
 - Inbound is the open internet. Credentials arrive as `X-CPZ-Key`/`X-CPZ-Secret` headers or a
   sealed bearer token (`extractCredentials` in `src/tools.ts`, `src/oauth.ts`).
+- `/simons/stream` and `/simons/chat` (`src/index.ts`, CORS `*`) unseal the caller's token and
+  forward the raw key and secret to `SIMONS_UPSTREAM_URL`, a credential path: never log them,
+  and never let request input choose the upstream (default: the gateway's Simons route).
 - Tool arguments come from a model and are untrusted; zod validates them before any upstream call.
 - The REST API decides every permission. This server only shapes what is advertised.
 - The repository is public.
@@ -20,9 +23,10 @@ into tokens. Trust boundaries:
 1. Order and money safety. `place_order`, `execute_strategy` and every other write: no
    automatic retry of a non-GET, and a timeout or 5xx on a write surfaces as
    `operation_outcome: unknown` with reconcile guidance (`src/api-client.ts`).
-2. Credentials and tokens. Nothing secret in logs, errors, Sentry events or URLs; tokens stay
-   AES-256-GCM sealed; PKCE S256 on both authorize handlers; `redirect_uri` checked before a
-   consent page or code; a rejected key gets `invalid_token` or `invalid_grant`.
+2. Credentials and tokens, including the Simons proxy. Nothing secret in logs, errors, Sentry
+   events or URLs; tokens stay AES-256-GCM sealed; PKCE S256 on both authorize handlers;
+   `redirect_uri` checked before a consent page or code; a rejected key gets `invalid_token`
+   or `invalid_grant`.
 3. Approval visibility. Each write is advertised under its own name with true `readOnlyHint`
    and `destructiveHint`. `call_tool` never dispatches a non-read-only tool, and
    `/mcp/research` never registers `place_order` or `execute_strategy`.
@@ -65,6 +69,9 @@ into tokens. Trust boundaries:
 - Medium: wrong retry or timeout behaviour on reads, a misleading tool description, a changed
   path with no test.
 - Low: naming, comments, wording.
+
+No test imports `src/index.ts`, so its route handlers (authorize, token, the MCP 401 challenge,
+`/simons/*`) have no direct tests; a change there needs one.
 
 ## Evidence
 
