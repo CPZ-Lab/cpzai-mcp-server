@@ -11,8 +11,8 @@ into tokens. Trust boundaries:
 
 - Inbound is the open internet. Credentials arrive as `X-CPZ-Key`/`X-CPZ-Secret` headers or a
   sealed bearer token (`extractCredentials` in `src/tools.ts`, `src/oauth.ts`).
-- `/simons/stream` and `/simons/chat` (`src/index.ts`, CORS `*`) forward the caller's raw key and
-  secret (the headers if both are set, else the bearer token) to `SIMONS_UPSTREAM_URL`, a
+- `/simons/stream` and `/simons/chat` (`src/index.ts`, CORS `*`) forward the caller's key and
+  secret (from both headers, else from an accepted bearer token) to `SIMONS_UPSTREAM_URL`, a
   credential path: never log them, and never let request input choose the upstream.
 - Tool arguments come from a model and are untrusted; zod validates them before any upstream call.
 - The REST API decides every permission. This server only shapes what is advertised.

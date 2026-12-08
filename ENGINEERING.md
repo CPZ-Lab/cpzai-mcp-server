@@ -59,7 +59,7 @@ Docs are tested against the code. `tests/tool-catalog.test.ts` fails when `tool-
 differs from `tools/list` (rerun `npm run export:catalog` after changing a tool's name, title,
 description or annotations) or when a tool name is missing from the README. Then export it to
 the platform, whose docs test checks the public tool table (README, Scope and contributing):
-`npm run export:catalog -- --output "$PLATFORM_CHECKOUT/src/lib/mcp-tool-catalog.json"`.
+`npm run export:catalog -- --output "${PLATFORM_CHECKOUT:?set it to the platform checkout}/src/lib/mcp-tool-catalog.json"`.
 `tests/directory-listing.test.ts` checks the listing sheet in `docs/` against the server.
 
 ## Invariants
