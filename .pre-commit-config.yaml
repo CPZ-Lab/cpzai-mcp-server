@@ -1,0 +1,33 @@
+# Local git hooks, run by prek (pre-commit compatible). Offline only: every hook
+# uses a tool that is already installed or built into prek, nothing is downloaded.
+# One-time install per clone (see ENGINEERING.md):
+#   prek install --allow-missing-config -t pre-commit -t pre-push
+default_install_hook_types: [pre-commit, pre-push]
+default_stages: [pre-commit]
+
+repos:
+  - repo: builtin
+    hooks:
+      - id: check-merge-conflict
+        args: [--assume-in-merge]
+      - id: check-added-large-files
+        args: [--maxkb=2048]
+      - id: detect-private-key
+
+  - repo: local
+    hooks:
+      - id: gitleaks
+        name: gitleaks (staged changes)
+        entry: gitleaks git --staged --redact --no-banner --verbose
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-commit]
+
+      - id: npm-check
+        name: npm run check (typecheck and unit tests)
+        entry: npm run check
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
