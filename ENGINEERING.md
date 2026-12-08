@@ -8,7 +8,7 @@ This repository is PUBLIC: code, docs, commit messages and PR text are world-rea
 The CPZAI MCP server: TypeScript (ESM, `strict`) on Express, the MCP server SDK v2 and zod 4.
 It turns MCP requests into calls to the CPZ REST API (the overlay tools use the cpz gateway)
 with the caller's own key, and runs the OAuth sign-in that seals that key into tokens. The
-`/simons/stream` and `/simons/chat` routes (`src/index.ts`) forward the unsealed key and secret
+`/simons/stream` and `/simons/chat` routes (`src/index.ts`) forward that same key and secret
 to `SIMONS_UPSTREAM_URL` (environment only; default: the gateway's Simons route). It holds no
 service-role key and stores no user data. One tool definition feeds three endpoints: `/mcp`
 (every tool), `/mcp/compact` (writes and a few reads; the rest through `search_tools` and
@@ -57,9 +57,9 @@ transpile `tests/` and `scripts/` without type checking.
 
 Docs are tested against the code. `tests/tool-catalog.test.ts` fails when `tool-catalog.json`
 differs from `tools/list` (rerun `npm run export:catalog` after changing a tool's name, title,
-description or annotations) or when a tool name is missing from the README. Then export the
-same snapshot to the platform, whose docs test checks the public tool table (README, Scope and
-contributing): `npm run export:catalog -- --output <platform checkout>/src/lib/mcp-tool-catalog.json`.
+description or annotations) or when a tool name is missing from the README. Then export it to
+the platform, whose docs test checks the public tool table (README, Scope and contributing):
+`npm run export:catalog -- --output "$PLATFORM_CHECKOUT/src/lib/mcp-tool-catalog.json"`.
 `tests/directory-listing.test.ts` checks the listing sheet in `docs/` against the server.
 
 ## Invariants
