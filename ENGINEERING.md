@@ -23,8 +23,8 @@ no service-role key and stores no user data. One tool definition feeds three end
 
 ## Setup
 
-CI and the Docker image use Node 20 (there is no `engines` field or `.nvmrc`). The commands
-in this guide were run on Node 22.22 with npm 10.9.
+CI and the Docker image use Node 20 (there is no `engines` field or `.nvmrc`). The check
+commands below were last run on Node 22.22 with npm 10.9.
 
 ```bash
 npm ci
@@ -122,7 +122,7 @@ Pre-commit runs conflict-marker, large-file (2 MB) and private-key checks plus `
 staged changes; pre-push runs `npm run check`. Run them by hand with `prek run --all-files`
 and `prek run --all-files --stage pre-push`.
 
-Commit messages follow Conventional Commits, as in `git log` (`feat(mcp): ...`,
+Commit messages follow Conventional Commits, as most of `git log` does (`feat(mcp): ...`,
 `fix(oauth): ...`), with no AI attribution or tool co-author trailers. `.kata.toml` binds
 this repository to the kata project `cpzai-mcp-server` for local work tracking; per-machine
 overrides go in the ignored `.kata.local.toml`.
