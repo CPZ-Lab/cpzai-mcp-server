@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { McpServer } from "@modelcontextprotocol/server";
 import { callRestApi } from './api-client.js';
 import { formatResult } from './tool-result.js';
-import { formatPage, formatRecord, recordInput } from './bounded-result.js';
+import { formatPage, readRecord, recordInput } from './bounded-result.js';
 
 interface Credentials {
   apiKey: string;
@@ -71,7 +71,7 @@ export function registerExpandedTools(server: McpServer, creds: Credentials) {
     inputSchema: recordInput('Data file UUID from list_data_files.'),
     annotations: readOnlyAnnotations,
   }, async ({ id, ...field }) =>
-    formatRecord(await get('/data-files', id), { ...field, readWith: 'field returns any of them.' }));
+    readRecord(field, 'field returns any of them.', () => get('/data-files', id)));
 
   server.registerTool('get_backtest_result', {
     title: 'Get Backtest Result',
@@ -79,7 +79,7 @@ export function registerExpandedTools(server: McpServer, creds: Credentials) {
     inputSchema: recordInput('Backtest run UUID from get_backtest_results.'),
     annotations: readOnlyAnnotations,
   }, async ({ id, ...field }) =>
-    formatRecord(await get('/backtests', id), { ...field, readWith: 'field returns any of them.' }));
+    readRecord(field, 'field returns any of them.', () => get('/backtests', id)));
 
   server.registerTool('get_order', {
     title: 'Get Order',
@@ -87,7 +87,7 @@ export function registerExpandedTools(server: McpServer, creds: Credentials) {
     inputSchema: recordInput('Platform order record UUID from list_orders; not the broker order ID.'),
     annotations: readOnlyAnnotations,
   }, async ({ id, ...field }) =>
-    formatRecord(await get('/orders', id), { ...field, readWith: 'field returns any of them.' }));
+    readRecord(field, 'field returns any of them.', () => get('/orders', id)));
 
   server.registerTool('get_risk_snapshot', {
     title: 'Get Risk Snapshot',
@@ -95,7 +95,7 @@ export function registerExpandedTools(server: McpServer, creds: Credentials) {
     inputSchema: recordInput('Risk snapshot UUID from list_risk_snapshots.'),
     annotations: readOnlyAnnotations,
   }, async ({ id, ...field }) =>
-    formatRecord(await get('/risk-snapshots', id), { ...field, readWith: 'field returns any of them.' }));
+    readRecord(field, 'field returns any of them.', () => get('/risk-snapshots', id)));
 
   server.registerTool('list_deals', {
     title: 'List OTC Deals',

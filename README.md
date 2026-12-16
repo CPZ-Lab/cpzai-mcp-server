@@ -98,7 +98,7 @@ Answers are kept to about 60,000 characters, because Claude accepts about 150,00
 
 ### Pagination and data
 
-All list tools take `limit` (integer 1–100) and `offset` (nonnegative integer, default 0), plus any sorting fields in their advertised schemas. The default limit is 50, except `list_accounts`, which defaults to 100, and `get_backtest_results`, which defaults to 10. Use an explicit limit when paging. `count` is the current page length, not a total. When an answer has `truncated: true`, more records follow however short the page is: continue from `next_offset`. Otherwise advance `offset` by the number of records returned, and continue until a page has fewer than `limit` before reporting a complete portfolio.
+All list tools take `limit` (integer 1–100) and `offset` (nonnegative integer, default 0), plus any sorting fields in their advertised schemas. The default limit is 50, except `list_accounts`, which defaults to 100, and `get_backtest_results`, which defaults to 10. Use an explicit limit when paging. `count` is the current page length, not a total. When an answer has a `next_offset`, more records follow however short the page is: continue from there. Otherwise advance `offset` by the number of records returned, and continue until a page has fewer than `limit` before reporting a complete portfolio. `list_overlays` is the exception: it takes no paging arguments and returns at most 200 overlays, so its `truncated: true` means the rest cannot be read from here.
 
 ```json
 {"limit":100,"offset":0}
