@@ -1,0 +1,227 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { InMemoryTransport, McpServer } from '@modelcontextprotocol/server';
+import { Client } from '@modelcontextprotocol/client';
+
+const MAX = 60_000;
+const uuid = (n: number) => `5a5d40e6-53f9-4be6-9ebc-${String(n).padStart(12, '0')}`;
+
+/** The shape that broke: code twice, every trade, every chart point, and a few metrics. */
+const run = (n: number, trades = 2_000) => ({
+  id: uuid(n),
+  strategy_id: uuid(9_000 + n),
+  created_at: '2026-12-15T16:39:06.289819+00:00',
+  verified: true,
+  code: 'print("x")\n'.repeat(8_000),
+  config: { symbols: 'SPLV,USMV', benchmark: 'SPY', backtestCodeSnapshot: 'a = 1\n'.repeat(9_000), strategyCodeSnapshot: 'b = 2\n'.repeat(3_000) },
+  result: {
+    results: { sharpe: -0.29, max_drawdown: 5.7, total_return: -3.3 },
+    trades: Array.from({ length: trades }, (_, i) => ({ i, symbol: 'SPLV', qty: 31.4239, price: 74.09 })),
+    chartData: Array.from({ length: 1_000 }, (_, i) => ({ t: i, equity: 100_000 + i })),
+  },
+});
+
+describe('answers an MCP client can read', () => {
+  let client: Client;
+  let server: McpServer;
+  let fetchMock: ReturnType<typeof vi.fn>;
+
+  const upstream = (body: unknown, status = 200) =>
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(body), { status }));
+  const call = async (name: string, args: Record<string, unknown> = {}) => {
+    const result = await client.callTool({ name, arguments: args });
+    return { result, body: result.structuredContent as any, text: (result.content as Array<{ text: string }>)[0].text };
+  };
+
+  beforeEach(async () => {
+    vi.stubEnv('CPZ_API_BASE_URL', 'https://api.example.test/functions/v1/rest-api');
+    vi.resetModules();
+    const { registerTools } = await import('../src/tools.js');
+    fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    server = new McpServer({ name: 'bounded-test', version: '1.0.0' });
+    registerTools(server, { headers: { 'x-cpz-key': 'test-key', 'x-cpz-secret': 'test-secret' } } as any);
+    client = new Client({ name: 'test-client', version: '1.0.0' });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await server.connect(serverTransport);
+    await client.connect(clientTransport);
+  });
+
+  afterEach(async () => {
+    await client.close();
+    await server.close();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it('keeps every run and its metrics when a page of backtests is far too large', async () => {
+    const rows = Array.from({ length: 10 }, (_, i) => run(i));
+    upstream({ data: rows, count: 10 });
+    const { body, text } = await call('get_backtest_results');
+    expect(text.length).toBeLessThanOrEqual(MAX);
+    expect(body.data.map((row: any) => row.id)).toEqual(rows.map(row => row.id));
+    expect(body.count).toBe(10);
+    expect(body.truncated).toBeUndefined();
+    for (const [i, row] of body.data.entries()) {
+      expect(row.result.results).toEqual(rows[i].result.results);
+      expect(row.config.symbols).toBe('SPLV,USMV');
+      expect(row.result.trades).toBeUndefined();
+      expect(row.omitted_fields['/result/trades']).toBe(JSON.stringify(rows[i].result.trades).length);
+      expect(row.omitted_fields['/code']).toBe(JSON.stringify(rows[i].code).length);
+    }
+    expect(body.size_note).toContain(String(JSON.stringify({ data: rows, count: 10 }).length));
+  });
+
+  it('keeps the metrics of every run it returns, even on a page where the rest of the result goes', async () => {
+    // Many middling fields beside the metrics: no single one stands out, so
+    // without protection the whole result would be left out with them.
+    const dense = (n: number) => ({
+      id: uuid(n),
+      result: {
+        results: { sharpeRatio: n / 100, maxDrawdown: -14.45, benchmarkSymbol: 'SPY', totalReturn: 57.44, winRate: 0.4848, notes: 'm'.repeat(300) },
+        ...Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`section_${i}`, 's'.repeat(900)])),
+      },
+    });
+    upstream({ data: Array.from({ length: 50 }, (_, i) => dense(i)), count: 50 });
+    const { body, text } = await call('get_backtest_results', { limit: 50 });
+    expect(text.length).toBeLessThanOrEqual(MAX);
+    expect(body.data.length).toBeGreaterThan(20);
+    for (const [i, row] of body.data.entries()) expect(row.result.results).toEqual(dense(i).result.results);
+  });
+
+  it('asks upstream for ten backtests by default and honours an explicit limit', async () => {
+    upstream({ data: [] });
+    await call('get_backtest_results');
+    expect(new URL(String(fetchMock.mock.calls[0][0])).searchParams.get('limit')).toBe('10');
+    upstream({ data: [] });
+    await call('get_backtest_results', { limit: 25 });
+    expect(new URL(String(fetchMock.mock.calls[1][0])).searchParams.get('limit')).toBe('25');
+  });
+
+  it('ends a page early with next_offset when the shortened rows still do not fit', async () => {
+    // Thirty short fields per row: nothing in them is large enough to leave out.
+    const wide = (n: number) => ({ id: uuid(n), ...Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`metric_${i}`, 'v'.repeat(40)])) });
+    upstream({ data: Array.from({ length: 100 }, (_, i) => wide(i)), count: 100 });
+    const { body, text } = await call('list_strategies', { limit: 100, offset: 200 });
+    expect(text.length).toBeLessThanOrEqual(MAX);
+    expect(body.data.length).toBeGreaterThan(0);
+    expect(body.data.length).toBeLessThan(100);
+    expect(body.count).toBe(body.data.length);
+    expect(body.truncated).toBe(true);
+    expect(body.next_offset).toBe(200 + body.data.length);
+  });
+
+  it.each([
+    ['list_strategies', {}],
+    ['list_orders', {}],
+    ['list_risk_snapshots', {}],
+    ['list_data_files', {}],
+    ['get_strategy', { id: uuid(1) }],
+    ['get_risk_snapshot', { id: uuid(1) }],
+    ['get_data_file', { id: uuid(1) }],
+  ])('%s passes an answer that fits through unchanged', async (name, args) => {
+    const record = { id: uuid(1), title: 'Short', nested: { a: null, b: [1, 2] } };
+    const payload = name.startsWith('get_') ? { data: record } : { data: [record], count: 1 };
+    upstream(payload);
+    const { body } = await call(name, args);
+    expect(body).toEqual(payload);
+  });
+
+  it.each(['list_strategies', 'list_orders', 'list_risk_snapshots', 'list_data_files'])('%s stays within the limit on a full page of heavy rows', async (name) => {
+    const heavy = (n: number) => ({ id: uuid(n), status: 'active', payload: { summary: 'ok', blob: 'x'.repeat(20_000) } });
+    upstream({ data: Array.from({ length: 50 }, (_, i) => heavy(i)), count: 50 });
+    const { body, text } = await call(name);
+    expect(text.length).toBeLessThanOrEqual(MAX);
+    expect(body.data).toHaveLength(50);
+    expect(body.data[49]).toEqual({ id: uuid(49), status: 'active', payload: { summary: 'ok' }, omitted_fields: { '/payload/blob': 20_002 } });
+  });
+
+  it('leaves out a large matrix as one field, not one line per row', async () => {
+    const keys = Array.from({ length: 60 }, (_, i) => uuid(i));
+    const correlation_matrix = Object.fromEntries(keys.map(a => [a, Object.fromEntries(keys.map(b => [b, 0.126]))]));
+    upstream({ data: { id: uuid(1), sharpe_ratio: -0.72, correlation_matrix } });
+    const { body } = await call('get_risk_snapshot', { id: uuid(1) });
+    expect(body.data.sharpe_ratio).toBe(-0.72);
+    expect(Object.keys(body.data.omitted_fields)).toEqual(['/correlation_matrix']);
+  });
+
+  it('reads omitted code back exactly, in pages', async () => {
+    const record = { ...run(1), code: 'x = "é😀"\n\\'.repeat(15_000) };
+    let offset: number | null = 0;
+    let code = '';
+    let pages = 0;
+    while (offset !== null) {
+      upstream({ data: record });
+      const { body, text } = await call('get_backtest_result', { id: uuid(1), field: '/code', field_offset: offset });
+      expect(text.length).toBeLessThanOrEqual(MAX + 500);
+      expect(body.data).toMatchObject({ id: uuid(1), field: '/code', type: 'string', unit: 'characters', total: record.code.length });
+      expect(body.data.value.isWellFormed()).toBe(true);
+      code += body.data.value;
+      offset = body.data.next_offset;
+      pages += 1;
+    }
+    expect(pages).toBeGreaterThan(1);
+    expect(code).toBe(record.code);
+  });
+
+  it('reads omitted trades back exactly, in pages', async () => {
+    const record = run(1);
+    const trades: unknown[] = [];
+    let offset: number | null = 0;
+    while (offset !== null) {
+      upstream({ data: record });
+      const { body } = await call('get_backtest_result', { id: uuid(1), field: '/result/trades', field_offset: offset });
+      trades.push(...body.data.value);
+      offset = body.data.next_offset;
+    }
+    expect(trades).toEqual(record.result.trades);
+  });
+
+  it('honours field_limit and pages an object by key', async () => {
+    const record = { id: uuid(1), parameters: { 'a/b': 1, 'c~d': 2, e: 3 } };
+    upstream({ data: record });
+    const page = await call('get_strategy', { id: uuid(1), field: '/parameters', field_limit: 2 });
+    expect(page.body.data).toMatchObject({ type: 'object', unit: 'keys', returned: 2, total: 3, next_offset: 2, value: { 'a/b': 1, 'c~d': 2 } });
+    upstream({ data: record });
+    const escaped = await call('get_strategy', { id: uuid(1), field: '/parameters/a~1b' });
+    expect(escaped.body.data).toMatchObject({ type: 'number', value: 1 });
+  });
+
+  it('names an entry too large for one answer so it can be read on its own', async () => {
+    const record = { id: uuid(1), result: { runs: ['small', 'y'.repeat(70_000), 'last'] } };
+    upstream({ data: record });
+    const { body } = await call('get_backtest_result', { id: uuid(1), field: '/result/runs' });
+    expect(body.data.value).toEqual(['small', 'last']);
+    expect(body.data.omitted_fields).toEqual({ '/result/runs/1': 70_002 });
+    expect(body.data.next_offset).toBeNull();
+    upstream({ data: record });
+    const entry = await call('get_backtest_result', { id: uuid(1), field: '/result/runs/1' });
+    expect(entry.body.data).toMatchObject({ type: 'string', offset: 0, total: 70_000 });
+  });
+
+  it.each([
+    [{ field: '/nope' }, 'no field /nope'],
+    [{ field: '/constructor' }, 'no field /constructor'],
+    [{ field_offset: 5 }, 'pass field as well'],
+    [{ field: '/code', field_offset: 10_000_000 }, 'past the end'],
+  ])('refuses %j with a message that says what to change', async (args, message) => {
+    upstream({ data: run(1) });
+    const { result, text } = await call('get_backtest_result', { id: uuid(1), ...args });
+    expect(result.isError).toBe(true);
+    expect(text).toContain(message);
+  });
+
+  it('still reports an upstream failure as an error', async () => {
+    upstream({ error: 'Strategy not found' }, 404);
+    const { result, text } = await call('get_strategy', { id: uuid(1), field: '/python_code' });
+    expect(result.isError).toBe(true);
+    expect(text).toContain('Strategy not found');
+  });
+
+  it('bounds the record a write returns', async () => {
+    upstream({ data: { id: uuid(1), title: 'New', python_code: 'z'.repeat(90_000) } }, 201);
+    const { result, body, text } = await call('create_strategy', { title: 'New' });
+    expect(result.isError).not.toBe(true);
+    expect(text.length).toBeLessThanOrEqual(MAX);
+    expect(body.data).toMatchObject({ id: uuid(1), title: 'New', omitted_fields: { '/python_code': 90_002 } });
+  });
+});

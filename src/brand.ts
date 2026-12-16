@@ -17,7 +17,7 @@ import { captureTools, categoryOf, isReadOnly, TOOL_CATEGORIES, type ToolCategor
  *   3. <link rel="icon"> on the root page, which is what favicon crawlers read.
  */
 
-export const SERVER_VERSION = '1.5.0';
+export const SERVER_VERSION = '1.6.0';
 export const BASE_URL = process.env.MCP_BASE_URL || 'https://mcp.cpz-lab.com';
 export const APP_URL = 'https://ai.cpz-lab.com';
 export const DOCS_URL = `${BASE_URL}/docs`;
