@@ -141,20 +141,20 @@ function formatWithinLimit(result: UpstreamResult, data: JsonObject, advice: str
     ok: false,
     status: 422,
     data: {
-      error: `The request succeeded, but its answer is ${size} characters with the largest fields left out, and ${MAX_ANSWER_CHARS} is the most one answer can hold. ${advice}`,
+      error: `The request succeeded, but what it returned is too large to send: ${size} characters, and ${MAX_ANSWER_CHARS} is the most one answer can hold. ${advice}`,
       code: 'answer_too_large',
     },
   });
 }
 
-const FAILURE_FIELDS = ['code', 'request_id', 'upstream_status', 'upstream_code', 'operation_outcome', 'guidance'];
+const FAILURE_FIELDS = ['code', 'request_id', 'upstream_status', 'upstream_code', 'error_code', 'operation_outcome', 'guidance'];
 
 /** What a failure says, whether its error is text or an object with a message inside. */
 function failureMessage(data: JsonObject): string {
   const nested = isObject(data.error) ? data.error.message : data.error;
-  const messages = [nested, data.message].filter((text): text is string => typeof text === 'string' && text !== '');
-  if (messages.length === 0) messages.push(JSON.stringify(data.error ?? null));
-  return [...new Set(messages)].map(text => textPage(text, 0, 2_000, 4_000)).join(': ');
+  const found = [nested, data.message].filter((text): text is string => typeof text === 'string' && text !== '');
+  const messages = [...new Set(found.length > 0 ? found : [JSON.stringify(data.error ?? null)])];
+  return messages.map(text => textPage(text, 0, 4_000 / messages.length, 8_000 / messages.length)).join(': ');
 }
 
 /** A failure keeps its message, codes, request id and outcome, however large the upstream diagnostics are. */
@@ -162,7 +162,11 @@ function formatFailure(result: UpstreamResult) {
   const size = sizeOf(result.data);
   if (size <= MAX_ANSWER_CHARS - 100) return formatResult(result);
   const data: JsonObject = isObject(result.data) ? { ...result.data } : { error: result.data };
-  if (isObject(data.error)) data.upstream_code ??= data.error.code;
+  if (isObject(data.error)) {
+    data.upstream_code ??= data.error.code;
+    // The code inside the error can be more exact than the one around it: keep both.
+    if (data.error.code !== data.upstream_code) data.error_code = data.error.code;
+  }
   return formatResult({
     ...result,
     data: {
@@ -376,4 +380,102 @@ export function formatRecord(result: UpstreamResult, options: { readWith: string
     + `omitted_fields names each one with its size in characters. ${options.readWith}`;
   const budget = MAX_ANSWER_CHARS - sizeOf({ ...envelope, data: {} }) - sizeOf(note) - 100;
   return formatWithinLimit(result, { ...envelope, data: shorten(record, budget, budget), size_note: note }, options.readWith);
+}
+
+const DAY_MS = 86_400_000;
+const INTRADAY_MINUTES: Record<string, number> = {
+  '1Min': 1, '5Min': 5, '15Min': 15, '30Min': 30, '1Hour': 60, '2Hour': 120, '4Hour': 240,
+};
+
+interface TimedBar {
+  /** Where the bar starts: its time for intraday bars, its UTC date for longer ones. */
+  at: number;
+  bar: unknown;
+}
+
+/** Each symbol's bars, oldest first as the platform sends them, or null when they are not what it documents. */
+function timeBars(bars: unknown, stepMs: number): Map<string, TimedBar[]> | null {
+  if (!isObject(bars)) return null;
+  const timed = new Map<string, TimedBar[]>();
+  for (const [symbol, list] of Object.entries(bars)) {
+    if (!Array.isArray(list)) return null;
+    const entries = list.map((bar: unknown) => {
+      const ms = isObject(bar) && typeof bar.t === 'string' ? Date.parse(bar.t) : NaN;
+      // A day starts at 00:00Z for crypto and 04:00Z or 05:00Z for stocks: one date, one place to cut.
+      return { at: stepMs > 0 ? ms : Math.floor(ms / DAY_MS) * DAY_MS, bar };
+    });
+    if (entries.some(({ at }) => Number.isNaN(at))) return null;
+    timed.set(symbol, entries);
+  }
+  return timed;
+}
+
+interface BarsRequest {
+  timeframe?: string;
+  start?: string;
+  limit?: number;
+}
+
+/**
+ * Price history, cut at one moment for every symbol so that a single follow-up
+ * call returns the rest with no bar missing or repeated. With a start the
+ * platform returns the first bars from it, so the oldest are kept and
+ * `next_start` continues; without one it returns the newest, so those are kept
+ * and `next_end` goes back from them.
+ */
+export function formatBars(result: UpstreamResult, request: BarsRequest) {
+  if (!result.ok) return formatFailure(result);
+  const fullSize = sizeOf(result.data);
+  if (fullSize <= MAX_ANSWER_CHARS) return formatResult(result);
+
+  const advice = 'Ask for fewer symbols, a shorter window or a smaller limit.';
+  const envelope = isObject(result.data) ? result.data : { data: result.data };
+  const stepMs = (INTRADAY_MINUTES[request.timeframe ?? '1Day'] ?? 0) * 60_000;
+  const timed = timeBars(envelope.bars, stepMs);
+  if (!timed) return formatWithinLimit(result, envelope, advice);
+
+  const forward = request.start !== undefined;
+  const note = `The full answer is ${fullSize} characters, so this is its ${forward ? 'oldest' : 'newest'} part: for every symbol, the bars `
+    + `${forward ? 'before next_start' : 'from next_end on'}. bars_omitted counts the bars left out. `
+    + `For those, call get_bars again with the same arguments and ${forward ? 'start set to next_start' : 'end set to next_end'}.`;
+  const answerWith = (cut: number, keep: (at: number) => boolean) => {
+    const bars: JsonObject = {};
+    const omitted: Record<string, number> = {};
+    for (const [symbol, list] of timed) {
+      const kept = list.filter(({ at }) => keep(at));
+      bars[symbol] = kept.map(({ bar }) => bar);
+      if (kept.length < list.length) omitted[symbol] = list.length - kept.length;
+    }
+    const next = new Date(cut).toISOString().replace('.000Z', 'Z');
+    return { ...envelope, bars, truncated: true, [forward ? 'next_start' : 'next_end']: next, bars_omitted: omitted, size_note: note };
+  };
+
+  // A symbol that filled `limit` has bars beyond the ones it returned. A cut
+  // beyond them would skip those, so it stays inside what every such symbol has.
+  // Without a limit the platform stops at 1,000 bars, more than one answer holds.
+  const { limit = Infinity } = request;
+  const full = [...timed.values()].filter(list => list.length >= limit);
+  const latestCut = Math.min(...full.map(list => list[list.length - 1].at));
+  const earliestCut = Math.max(...full.map(list => list[0].at));
+
+  const available = MAX_ANSWER_CHARS - sizeOf(answerWith(0, () => false));
+  const inOrder = [...timed.values()].flat().sort((a, b) => (forward ? a.at - b.at : b.at - a.at));
+  let cut: number | undefined;
+  let used = 0;
+  for (let i = 0; i < inOrder.length - 1; i += 1) {
+    used += sizeOf(inOrder[i].bar) + 1;
+    if (used > available) break;
+    const here = inOrder[i].at;
+    const next = inOrder[i + 1].at;
+    if (here === next) continue;
+    if (forward) {
+      if (next <= latestCut) cut = next;
+    } else if (here >= earliestCut && next + stepMs <= here) {
+      // The platform leaves out a bar that runs past `end`, so none of the rest may.
+      cut = here;
+    }
+  }
+  if (cut === undefined) return formatWithinLimit(result, envelope, advice);
+  const at = cut;
+  return formatWithinLimit(result, answerWith(at, forward ? start => start < at : start => start >= at), advice);
 }
