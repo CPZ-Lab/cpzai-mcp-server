@@ -4,7 +4,7 @@ A Model Context Protocol adapter for [CPZAI](https://ai.cpz-lab.com): strategies
 
 **Hosted endpoint:** `https://mcp.cpz-lab.com/mcp`
 **Transport:** stateless Streamable HTTP
-**Current source:** version 1.5.0: 39 tools, three guide resources, two workflow prompts.
+**Current source:** version 1.6.0: 39 tools, three guide resources, two workflow prompts.
 **Public page and documentation:** `https://mcp.cpz-lab.com/` (also at `/docs`)
 
 This README describes the updated source, not a completed production deployment. Use your connected client's `tools/list`, `resources/list`, and `prompts/list` to verify deployed capabilities. The previous source registered 21 tools; old references to 18 tools or a proposed 29-tool release were inaccurate.
@@ -93,6 +93,8 @@ Every tool states a `title`, `readOnlyHint` and `destructiveHint` explicitly, wi
 | Profile | `get_profile` | Read your authenticated profile |
 
 Filters in the table are optional. Single-record tools require a CPZ record UUID returned by a corresponding list tool. `get_order` takes the CPZ record ID, not the broker order ID. File reads return metadata; they do not download file contents or sample rows. Backtest tools read saved runs; they do not start a backtest.
+
+Answers are kept to about 60,000 characters, because Claude accepts about 150,000 per tool result in claude.ai and 25,000 tokens in Claude Code. A larger strategy, backtest, order, risk snapshot or data file answer leaves out its largest fields and names each one, with its size, in `omitted_fields`. `get_strategy`, `get_backtest_result`, `get_risk_snapshot` and `get_data_file` take one of those names in `field` and return it in pages (`field_offset`, `field_limit`, `next_offset`). `get_backtest_results` returns 10 runs by default.
 
 ### Pagination and data
 

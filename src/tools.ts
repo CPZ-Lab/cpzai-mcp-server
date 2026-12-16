@@ -4,12 +4,19 @@ import type { Request } from 'express';
 import { callRestApi } from './api-client.js';
 import { resolveAccessToken } from './oauth.js';
 import { formatResult, invalidArguments } from './tool-result.js';
+import { fieldArguments, formatPage, formatRecord } from './bounded-result.js';
 import { registerExpandedTools } from './expanded-tools.js';
 import { registerOverlayTools } from './overlay-tools.js';
 
 const pageLimit = z.number().int().min(1).max(100).optional().describe('Page size (default 50, maximum 100)');
 const pageOffset = z.number().int().min(0).optional().describe('Rows to skip; increase by returned count for the next page');
 const identifier = z.string().uuid();
+// Saved runs average hundreds of kilobytes each, so this list asks for fewer.
+const DEFAULT_BACKTEST_PAGE = 10;
+const readStrategyWith = 'get_strategy returns any of them through its field argument.';
+const readBacktestWith = 'get_backtest_result returns any of them through its field argument.';
+const readRiskWith = 'get_risk_snapshot returns any of them through its field argument.';
+const readOrderWith = 'get_order returns the full record.';
 const symbol = z.string().trim().min(1).max(32).regex(/^[A-Za-z0-9^][A-Za-z0-9./:_=^\-]*$/).transform(value => value.toUpperCase());
 const symbols = z.array(symbol).min(1).max(100);
 // Order symbols also take tastytrade's forms: a future (/ESZ6), a futures
@@ -69,7 +76,7 @@ export function registerTools(server: McpServer, req: Request) {
 
   server.registerTool('list_strategies', {
     title: 'List Strategies',
-    description: 'List all trading strategies. Supports filtering by status, type, and title search.',
+    description: 'List trading strategies. Supports filtering by status, type, and title search. A page too large for one answer leaves out its largest fields, such as code, and names them in omitted_fields on each row.',
     inputSchema: z.object({
       status: z.string().optional().describe('Filter by status (e.g. active, draft)'),
       strategy_type: z.string().optional().describe('Filter by strategy type'),
@@ -86,17 +93,17 @@ export function registerTools(server: McpServer, req: Request) {
     if (args.limit) query.limit = String(args.limit);
     if (args.offset) query.offset = String(args.offset);
     const result = await callRestApi({ method: 'GET', path: '/strategies', query, ...creds });
-    return formatResult(result);
+    return formatPage(result, { offset: args.offset, readWith: readStrategyWith });
   });
 
   server.registerTool('get_strategy', {
     title: 'Get Strategy',
-    description: 'Get a specific strategy by ID.',
-    inputSchema: z.object({ id: identifier.describe('Strategy UUID') }),
+    description: 'Get one strategy by ID, including its code. A record too large for one answer leaves out its largest fields and names them in omitted_fields; field returns one of them in pages.',
+    inputSchema: z.object({ id: identifier.describe('Strategy UUID'), ...fieldArguments }),
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
-  }, async (args) => {
-    const result = await callRestApi({ method: 'GET', path: `/strategies/${args.id}`, ...creds });
-    return formatResult(result);
+  }, async ({ id, ...field }) => {
+    const result = await callRestApi({ method: 'GET', path: `/strategies/${id}`, ...creds });
+    return formatRecord(result, { ...field, readWith: readStrategyWith });
   });
 
   server.registerTool('create_strategy', {
@@ -112,7 +119,7 @@ export function registerTools(server: McpServer, req: Request) {
     annotations: { readOnlyHint: false, destructiveHint: true },
   }, async (args) => {
     const result = await callRestApi({ method: 'POST', path: '/strategies', body: args, ...creds });
-    return formatResult(result);
+    return formatRecord(result, { readWith: readStrategyWith });
   });
 
   server.registerTool('update_strategy', {
@@ -131,7 +138,7 @@ export function registerTools(server: McpServer, req: Request) {
     const { id, ...body } = args;
     if (Object.keys(body).length === 0) return invalidArguments('Provide at least one strategy field to update');
     const result = await callRestApi({ method: 'PATCH', path: `/strategies/${id}`, body, ...creds });
-    return formatResult(result);
+    return formatRecord(result, { readWith: readStrategyWith });
   });
 
   // Overlays are strategies that hedge other strategies or accounts; their
@@ -142,20 +149,20 @@ export function registerTools(server: McpServer, req: Request) {
 
   server.registerTool('get_backtest_results', {
     title: 'Get Backtest Results',
-    description: 'List backtest run results, optionally filtered by strategy.',
+    description: 'List saved backtest runs with their metrics, optionally filtered by strategy. A page too large for one answer leaves out its largest fields, such as code, trades and chart points, and names them in omitted_fields on each row.',
     inputSchema: z.object({
       strategy_id: identifier.optional().describe('Filter by strategy UUID'),
-      limit: pageLimit,
+      limit: pageLimit.describe(`Page size (default ${DEFAULT_BACKTEST_PAGE}, maximum 100)`),
       offset: pageOffset,
     }),
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   }, async (args) => {
     const query: Record<string, string> = {};
     if (args.strategy_id) query.strategy_id = args.strategy_id;
-    if (args.limit) query.limit = String(args.limit);
+    query.limit = String(args.limit ?? DEFAULT_BACKTEST_PAGE);
     if (args.offset) query.offset = String(args.offset);
     const result = await callRestApi({ method: 'GET', path: '/backtests', query, ...creds });
-    return formatResult(result);
+    return formatPage(result, { offset: args.offset, readWith: readBacktestWith, keep: '/result/results' });
   });
 
   // ── Orders ──────────────────────────────────────────────────
@@ -184,7 +191,7 @@ export function registerTools(server: McpServer, req: Request) {
     if (args.limit) query.limit = String(args.limit);
     if (args.offset) query.offset = String(args.offset);
     const result = await callRestApi({ method: 'GET', path: '/orders', query, ...creds });
-    return formatResult(result);
+    return formatPage(result, { offset: args.offset, readWith: readOrderWith });
   });
 
   server.registerTool('place_order', {
@@ -408,7 +415,7 @@ export function registerTools(server: McpServer, req: Request) {
 
   server.registerTool('list_risk_snapshots', {
     title: 'List Risk Snapshots',
-    description: 'List historical risk snapshots.',
+    description: 'List historical risk snapshots, newest first. A page too large for one answer leaves out its largest fields, such as correlation matrices, and names them in omitted_fields on each row.',
     inputSchema: z.object({
       account_id: z.string().optional(),
       limit: pageLimit,
@@ -421,7 +428,7 @@ export function registerTools(server: McpServer, req: Request) {
     if (args.limit) query.limit = String(args.limit);
     if (args.offset !== undefined) query.offset = String(args.offset);
     const result = await callRestApi({ method: 'GET', path: '/risk-snapshots', query, ...creds });
-    return formatResult(result);
+    return formatPage(result, { offset: args.offset, readWith: readRiskWith });
   });
 
   // ── Execute Strategy ────────────────────────────────────────

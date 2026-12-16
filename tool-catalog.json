@@ -111,7 +111,7 @@
   {
     "name": "get_backtest_result",
     "title": "Get Backtest Result",
-    "description": "Inspect one saved backtest run, including its configuration, result, code, and verification fields when available. Does not run a new backtest. Requires the strategies scope.",
+    "description": "Inspect one saved backtest run, including its configuration, result, code, and verification fields when available. A run too large for one answer leaves out its largest fields and names them in omitted_fields; field returns one of them in pages. Does not run a new backtest. Requires the strategies scope.",
     "annotations": {
       "title": "Get Backtest Result",
       "readOnlyHint": true,
@@ -123,7 +123,7 @@
   {
     "name": "get_backtest_results",
     "title": "Get Backtest Results",
-    "description": "List backtest run results, optionally filtered by strategy.",
+    "description": "List saved backtest runs with their metrics, optionally filtered by strategy. A page too large for one answer leaves out its largest fields, such as code, trades and chart points, and names them in omitted_fields on each row.",
     "annotations": {
       "title": "Get Backtest Results",
       "readOnlyHint": true,
@@ -219,7 +219,7 @@
   {
     "name": "get_strategy",
     "title": "Get Strategy",
-    "description": "Get a specific strategy by ID.",
+    "description": "Get one strategy by ID, including its code. A record too large for one answer leaves out its largest fields and names them in omitted_fields; field returns one of them in pages.",
     "annotations": {
       "title": "Get Strategy",
       "readOnlyHint": true,
@@ -363,7 +363,7 @@
   {
     "name": "list_risk_snapshots",
     "title": "List Risk Snapshots",
-    "description": "List historical risk snapshots.",
+    "description": "List historical risk snapshots, newest first. A page too large for one answer leaves out its largest fields, such as correlation matrices, and names them in omitted_fields on each row.",
     "annotations": {
       "title": "List Risk Snapshots",
       "readOnlyHint": true,
@@ -375,7 +375,7 @@
   {
     "name": "list_strategies",
     "title": "List Strategies",
-    "description": "List all trading strategies. Supports filtering by status, type, and title search.",
+    "description": "List trading strategies. Supports filtering by status, type, and title search. A page too large for one answer leaves out its largest fields, such as code, and names them in omitted_fields on each row.",
     "annotations": {
       "title": "List Strategies",
       "readOnlyHint": true,

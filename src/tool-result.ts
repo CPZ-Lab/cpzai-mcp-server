@@ -5,7 +5,7 @@ export function formatResult(result: Pick<ApiResult, 'ok' | 'status' | 'data'>) 
   const structuredContent = result.data !== null && typeof result.data === 'object' && !Array.isArray(result.data)
     ? result.data as Record<string, unknown>
     : { data: result.data };
-  const text = JSON.stringify(structuredContent, null, 2);
+  const text = JSON.stringify(structuredContent);
   return {
     content: [{ type: 'text' as const, text: result.ok ? text : `Error (${result.status}): ${text}` }],
     structuredContent,
