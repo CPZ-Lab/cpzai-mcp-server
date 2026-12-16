@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { McpServer } from "@modelcontextprotocol/server";
 import { callRestApi } from './api-client.js';
 import { formatResult } from './tool-result.js';
-import { fieldArguments, formatPage, formatRecord } from './bounded-result.js';
+import { formatPage, formatRecord, recordInput } from './bounded-result.js';
 
 interface Credentials {
   apiKey: string;
@@ -68,7 +68,7 @@ export function registerExpandedTools(server: McpServer, creds: Credentials) {
   server.registerTool('get_data_file', {
     title: 'Get Data File',
     description: 'Get one uploaded dataset’s metadata, including column information and storage path. Does not download the file. Requires the data scope.',
-    inputSchema: z.object({ id: z.string().uuid().describe('Data file UUID from list_data_files.'), ...fieldArguments }),
+    inputSchema: recordInput('Data file UUID from list_data_files.'),
     annotations: readOnlyAnnotations,
   }, async ({ id, ...field }) =>
     formatRecord(await get('/data-files', id), { ...field, readWith: 'field returns any of them.' }));
@@ -76,7 +76,7 @@ export function registerExpandedTools(server: McpServer, creds: Credentials) {
   server.registerTool('get_backtest_result', {
     title: 'Get Backtest Result',
     description: 'Inspect one saved backtest run, including its configuration, result, code, and verification fields when available. A run too large for one answer leaves out its largest fields and names them in omitted_fields; field returns one of them in pages. Does not run a new backtest. Requires the strategies scope.',
-    inputSchema: z.object({ id: z.string().uuid().describe('Backtest run UUID from get_backtest_results.'), ...fieldArguments }),
+    inputSchema: recordInput('Backtest run UUID from get_backtest_results.'),
     annotations: readOnlyAnnotations,
   }, async ({ id, ...field }) =>
     formatRecord(await get('/backtests', id), { ...field, readWith: 'field returns any of them.' }));
@@ -84,14 +84,15 @@ export function registerExpandedTools(server: McpServer, creds: Credentials) {
   server.registerTool('get_order', {
     title: 'Get Order',
     description: 'Read one stored order record, including its reconciled status and fill fields. This is platform state, not a fresh broker query. Requires the orders scope.',
-    inputSchema: z.object({ id: z.string().uuid().describe('Platform order record UUID from list_orders; not the broker order ID.') }),
+    inputSchema: recordInput('Platform order record UUID from list_orders; not the broker order ID.'),
     annotations: readOnlyAnnotations,
-  }, async ({ id }) => formatResult(await get('/orders', id)));
+  }, async ({ id, ...field }) =>
+    formatRecord(await get('/orders', id), { ...field, readWith: 'field returns any of them.' }));
 
   server.registerTool('get_risk_snapshot', {
     title: 'Get Risk Snapshot',
     description: 'Inspect one saved portfolio risk snapshot and its recorded exposures, risk contributions, and analytics when available. Does not compute fresh risk. Requires trading_credentials or orders scope.',
-    inputSchema: z.object({ id: z.string().uuid().describe('Risk snapshot UUID from list_risk_snapshots.'), ...fieldArguments }),
+    inputSchema: recordInput('Risk snapshot UUID from list_risk_snapshots.'),
     annotations: readOnlyAnnotations,
   }, async ({ id, ...field }) =>
     formatRecord(await get('/risk-snapshots', id), { ...field, readWith: 'field returns any of them.' }));

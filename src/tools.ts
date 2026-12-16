@@ -4,7 +4,7 @@ import type { Request } from 'express';
 import { callRestApi } from './api-client.js';
 import { resolveAccessToken } from './oauth.js';
 import { formatResult, invalidArguments } from './tool-result.js';
-import { fieldArguments, formatPage, formatRecord } from './bounded-result.js';
+import { formatPage, formatRecord, recordInput } from './bounded-result.js';
 import { registerExpandedTools } from './expanded-tools.js';
 import { registerOverlayTools } from './overlay-tools.js';
 
@@ -16,7 +16,7 @@ const DEFAULT_BACKTEST_PAGE = 10;
 const readStrategyWith = 'get_strategy returns any of them through its field argument.';
 const readBacktestWith = 'get_backtest_result returns any of them through its field argument.';
 const readRiskWith = 'get_risk_snapshot returns any of them through its field argument.';
-const readOrderWith = 'get_order returns the full record.';
+const readOrderWith = 'get_order returns any of them through its field argument.';
 const symbol = z.string().trim().min(1).max(32).regex(/^[A-Za-z0-9^][A-Za-z0-9./:_=^\-]*$/).transform(value => value.toUpperCase());
 const symbols = z.array(symbol).min(1).max(100);
 // Order symbols also take tastytrade's forms: a future (/ESZ6), a futures
@@ -99,7 +99,7 @@ export function registerTools(server: McpServer, req: Request) {
   server.registerTool('get_strategy', {
     title: 'Get Strategy',
     description: 'Get one strategy by ID, including its code. A record too large for one answer leaves out its largest fields and names them in omitted_fields; field returns one of them in pages.',
-    inputSchema: z.object({ id: identifier.describe('Strategy UUID'), ...fieldArguments }),
+    inputSchema: recordInput('Strategy UUID'),
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   }, async ({ id, ...field }) => {
     const result = await callRestApi({ method: 'GET', path: `/strategies/${id}`, ...creds });

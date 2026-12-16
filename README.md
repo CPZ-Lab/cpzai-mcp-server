@@ -94,17 +94,17 @@ Every tool states a `title`, `readOnlyHint` and `destructiveHint` explicitly, wi
 
 Filters in the table are optional. Single-record tools require a CPZ record UUID returned by a corresponding list tool. `get_order` takes the CPZ record ID, not the broker order ID. File reads return metadata; they do not download file contents or sample rows. Backtest tools read saved runs; they do not start a backtest.
 
-Answers are kept to about 60,000 characters, because Claude accepts about 150,000 per tool result in claude.ai and 25,000 tokens in Claude Code. A larger strategy, backtest, order, risk snapshot or data file answer leaves out its largest fields and names each one, with its size, in `omitted_fields`. `get_strategy`, `get_backtest_result`, `get_risk_snapshot` and `get_data_file` take one of those names in `field` and return it in pages (`field_offset`, `field_limit`, `next_offset`). `get_backtest_results` returns 10 runs by default.
+Answers are kept to about 60,000 characters, because Claude accepts about 150,000 per tool result in claude.ai and 25,000 tokens in Claude Code. A larger strategy, backtest, order, risk snapshot or data file answer leaves out its largest fields and names each one, with its size, in `omitted_fields`. `get_strategy`, `get_backtest_result`, `get_order`, `get_risk_snapshot` and `get_data_file` take one of those names in `field` and return it in pages (`field_offset`, `field_limit`, `next_offset`). `get_backtest_results` returns 10 runs by default.
 
 ### Pagination and data
 
-All list tools take `limit` (integer 1–100) and `offset` (nonnegative integer, default 0), plus any sorting fields in their advertised schemas. The default limit is 50, except `list_accounts`, which defaults to 100. Use an explicit limit when paging. REST `count` is the current page length, not a total. Continue paging until fewer than `limit` items are returned before reporting a complete portfolio.
+All list tools take `limit` (integer 1–100) and `offset` (nonnegative integer, default 0), plus any sorting fields in their advertised schemas. The default limit is 50, except `list_accounts`, which defaults to 100, and `get_backtest_results`, which defaults to 10. Use an explicit limit when paging. `count` is the current page length, not a total. When an answer has `truncated: true`, more records follow however short the page is: continue from `next_offset`. Otherwise advance `offset` by the number of records returned, and continue until a page has fewer than `limit` before reporting a complete portfolio.
 
 ```json
 {"limit":100,"offset":0}
 ```
 
-For the next page of the same list, use `{"limit":100,"offset":100}`. An upstream error is not an empty final page.
+After a full page of 100, the next one is `{"limit":100,"offset":100}`. An upstream error is not an empty final page.
 
 `get_bars` accepts `symbols`, `timeframe`, `start`, `end`, `limit` (1–10,000 bars per symbol), and `feed` (`iex` or `sip`, subject to provider entitlements). Supported timeframes are `1Min`, `5Min`, `15Min`, `30Min`, `1Hour`, `2Hour`, `4Hour`, `1Day`, `1Week`, and `1Month`.
 
