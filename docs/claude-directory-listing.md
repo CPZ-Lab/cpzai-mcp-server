@@ -70,10 +70,17 @@ Example prompts:
 
 Tools that can send an order to a broker: none on `/mcp/research`. `place_order` and `execute_strategy` exist only on `/mcp` and `/mcp/compact`, where both are marked destructive and never read-only.
 
-## Before submitting
+## Status
 
-- [x] Version 1.5.0 or later is live: `https://mcp.cpz-lab.com/favicon.ico` returns an icon and `/docs` returns the documentation page.
+Published as a Community connector on 2026-12-16.
+
+## Verified review
+
+There is no application for the Verified label. Anthropic picks listings it finds highly useful to Claude users, then a reviewer runs every tool by hand and emails the primary contact for test access ([how it works](https://claude.com/docs/connectors/verification.md#list-your-own-connector)). What has to be true before that email comes:
+
+- [x] The listing uses `/mcp/research`, which has no order tools (decided 2026-12-01).
 - [x] Privacy policy reviewed and corrected (token handling and revocation), live 2026-12-01.
-- [ ] Every tool exercised once through the MCP Inspector or as a custom connector in Claude, as the portal's last step asks.
-- [ ] A test account with sample data on a paper broker account is ready for a reviewer. Its credentials go to the reviewer by email, never into the portal.
-- [x] Financial transactions: the listing uses `/mcp/research`, which has no order tools (decided 2026-12-01).
+- [ ] Version 1.6.0 or later is live (`/health`): before it, the strategy, backtest and risk lists returned more than Claude can read at their default page size.
+- [ ] Every tool exercised once as a connector in Claude, the write tools on the test account.
+- [ ] A test account with sample data on a paper broker account: strategies, a saved backtest, positions, orders, a risk snapshot, an overlay, a data file and middle-office records. Its credentials go to the reviewer by email, never into the portal.
+- [ ] Health in the portal reads Healthy (request errors at or below 2% of tool calls over 30 days).

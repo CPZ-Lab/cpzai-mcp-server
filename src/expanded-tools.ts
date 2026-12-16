@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { McpServer } from "@modelcontextprotocol/server";
 import { callRestApi } from './api-client.js';
 import { formatResult } from './tool-result.js';
+import { formatPage, readRecord, recordInput } from './bounded-result.js';
 
 interface Credentials {
   apiKey: string;
@@ -35,7 +36,7 @@ const dateRange = {
 
 /** Read only resources that already exist on the authenticated REST API. */
 export function registerExpandedTools(server: McpServer, creds: Credentials) {
-  const list = async (path: string, args: Record<string, string | number | boolean | undefined>) => {
+  const list = async (path: string, args: Record<string, string | number | boolean | undefined>, readWith?: string) => {
     if (typeof args.from === 'string' && typeof args.to === 'string' && args.from > args.to) {
       return formatResult({ ok: false, status: 400, data: { error: 'from must be on or before to.' } });
     }
@@ -43,11 +44,13 @@ export function registerExpandedTools(server: McpServer, creds: Credentials) {
     for (const [key, value] of Object.entries(args)) {
       if (value !== undefined) query[key] = String(value);
     }
-    return formatResult(await callRestApi({ method: 'GET', path, query, ...creds }));
+    const result = await callRestApi({ method: 'GET', path, query, ...creds });
+    if (readWith === undefined) return formatResult(result);
+    return formatPage(result, { offset: typeof args.offset === 'number' ? args.offset : undefined, readWith });
   };
 
   const get = async (path: string, id: string) =>
-    formatResult(await callRestApi({ method: 'GET', path: `${path}/${encodeURIComponent(id)}`, ...creds }));
+    callRestApi({ method: 'GET', path: `${path}/${encodeURIComponent(id)}`, ...creds });
 
   server.registerTool('list_data_files', {
     title: 'List Data Files',
@@ -60,35 +63,39 @@ export function registerExpandedTools(server: McpServer, creds: Credentials) {
       sort_by: z.enum(['created_at', 'updated_at', 'name', 'file_size', 'rows_count']).optional().describe('Sort column (default created_at).'),
     }),
     annotations: readOnlyAnnotations,
-  }, async (args) => list('/data-files', args));
+  }, async (args) => list('/data-files', args, 'get_data_file returns any of them through its field argument.'));
 
   server.registerTool('get_data_file', {
     title: 'Get Data File',
     description: 'Get one uploaded dataset’s metadata, including column information and storage path. Does not download the file. Requires the data scope.',
-    inputSchema: z.object({ id: z.string().uuid().describe('Data file UUID from list_data_files.') }),
+    inputSchema: recordInput('Data file UUID from list_data_files.'),
     annotations: readOnlyAnnotations,
-  }, async ({ id }) => get('/data-files', id));
+  }, async ({ id, ...field }) =>
+    readRecord(field, 'field returns any of them.', () => get('/data-files', id)));
 
   server.registerTool('get_backtest_result', {
     title: 'Get Backtest Result',
-    description: 'Inspect one saved backtest run, including its configuration, result, code, and verification fields when available. Does not run a new backtest. Requires the strategies scope.',
-    inputSchema: z.object({ id: z.string().uuid().describe('Backtest run UUID from get_backtest_results.') }),
+    description: 'Inspect one saved backtest run, including its configuration, result, code, and verification fields when available. A run too large for one answer leaves out its largest fields and names them in omitted_fields; field returns one of them in pages. Does not run a new backtest. Requires the strategies scope.',
+    inputSchema: recordInput('Backtest run UUID from get_backtest_results.'),
     annotations: readOnlyAnnotations,
-  }, async ({ id }) => get('/backtests', id));
+  }, async ({ id, ...field }) =>
+    readRecord(field, 'field returns any of them.', () => get('/backtests', id)));
 
   server.registerTool('get_order', {
     title: 'Get Order',
     description: 'Read one stored order record, including its reconciled status and fill fields. This is platform state, not a fresh broker query. Requires the orders scope.',
-    inputSchema: z.object({ id: z.string().uuid().describe('Platform order record UUID from list_orders; not the broker order ID.') }),
+    inputSchema: recordInput('Platform order record UUID from list_orders; not the broker order ID.'),
     annotations: readOnlyAnnotations,
-  }, async ({ id }) => get('/orders', id));
+  }, async ({ id, ...field }) =>
+    readRecord(field, 'field returns any of them.', () => get('/orders', id)));
 
   server.registerTool('get_risk_snapshot', {
     title: 'Get Risk Snapshot',
     description: 'Inspect one saved portfolio risk snapshot and its recorded exposures, risk contributions, and analytics when available. Does not compute fresh risk. Requires trading_credentials or orders scope.',
-    inputSchema: z.object({ id: z.string().uuid().describe('Risk snapshot UUID from list_risk_snapshots.') }),
+    inputSchema: recordInput('Risk snapshot UUID from list_risk_snapshots.'),
     annotations: readOnlyAnnotations,
-  }, async ({ id }) => get('/risk-snapshots', id));
+  }, async ({ id, ...field }) =>
+    readRecord(field, 'field returns any of them.', () => get('/risk-snapshots', id)));
 
   server.registerTool('list_deals', {
     title: 'List OTC Deals',
