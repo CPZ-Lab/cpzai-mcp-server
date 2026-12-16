@@ -270,6 +270,24 @@ describe('answers an MCP client can read', () => {
     expect((await call('list_orders')).body).toMatchObject({ error: 'Invalid filter', upstream_code: 'bad_filter' });
   });
 
+  it('keeps both codes of a huge failure when the outer and inner ones differ', async () => {
+    upstream({ code: 'gateway_rejected', error: { code: 'bad_filter', message: 'Invalid filter' }, trace: 't'.repeat(90_000) }, 400);
+    const { body } = await call('list_orders');
+    expect(body).toMatchObject({ error: 'Invalid filter', upstream_code: 'gateway_rejected', error_code: 'bad_filter' });
+    upstream({ code: 'bad_filter', error: { code: 'bad_filter', message: 'Invalid filter' }, trace: 't'.repeat(90_000) }, 400);
+    const same = await call('list_orders');
+    expect(same.body.upstream_code).toBe('bad_filter');
+    expect(same.body.error_code).toBeUndefined();
+  });
+
+  it('gives a single message all the room a huge failure has', async () => {
+    const explanation = `The filter is not valid: ${'x'.repeat(3_000)} use status instead`;
+    upstream({ error: explanation, trace: 't'.repeat(90_000) }, 400);
+    expect((await call('list_orders')).body.error).toBe(explanation);
+    upstream({ error: 'e'.repeat(90_000) }, 400);
+    expect((await call('list_orders')).body.error).toBe('e'.repeat(4_000));
+  });
+
   it('says so when an entry can be neither returned nor named', async () => {
     const provenance = { source: 'sdk', ['k'.repeat(8_000)]: 'v'.repeat(90_000), later: 1 };
     upstream({ data: { id: uuid(1), provenance } });
@@ -352,5 +370,149 @@ describe('answers an MCP client can read', () => {
     expect(result.isError).not.toBe(true);
     expect(text.length).toBeLessThanOrEqual(MAX);
     expect(body.data).toMatchObject({ id: uuid(1), title: 'New', omitted_fields: { '/python_code': 90_002 } });
+  });
+
+  describe('price history', () => {
+    const HOUR = 3_600_000;
+    const iso = (ms: number) => new Date(ms).toISOString().replace('.000Z', 'Z');
+    type Bar = { t: string; o: number; h: number; l: number; c: number; v: number; vw: number; n: number };
+    /** `lasts` is how long after its start the trading a bar covers ends. */
+    interface Series { lasts: number; bars: Bar[] }
+    const series = (from: string, count: number, every: number, lasts: number): Series => ({
+      lasts,
+      bars: Array.from({ length: count }, (_, i) => Date.parse(from) + i * every)
+        .map(ms => ({ t: iso(ms), o: 739.05, h: 740.24, l: 733.44, c: 739.05, v: 42192597, vw: 738.105216, n: 581872 })),
+    });
+
+    /**
+     * The platform's /bars route: with a start, the first `limit` bars from it;
+     * without one, the newest `limit`. A bar whose trading runs past the end is
+     * left out, so `end` never returns the bar that starts there.
+     */
+    const platform = (book: Record<string, Series>) => fetchMock.mockImplementation(async (_url: string, init: RequestInit) => {
+      const ask = JSON.parse(String(init.body)) as { symbols: string[]; start?: string; end?: string; limit?: number };
+      const bars = Object.fromEntries(ask.symbols.map((symbol) => {
+        const inside = book[symbol].bars.filter(bar =>
+          (!ask.start || Date.parse(bar.t) >= Date.parse(ask.start))
+          && (!ask.end || Date.parse(bar.t) + book[symbol].lasts <= Date.parse(ask.end)));
+        const limit = ask.limit ?? 1_000;
+        return [symbol, ask.start ? inside.slice(0, limit) : inside.slice(-limit)];
+      }));
+      return new Response(JSON.stringify({ success: true, feed: 'sip', adjustment: 'split', bars, notes: ['Split-adjusted.'] }), { status: 200 });
+    });
+
+    /** Make the first call and every call it leads to; the answers in call order. */
+    const readOn = async (args: Record<string, unknown>) => {
+      const pages: any[] = [];
+      const calls = [args];
+      while (calls.length > 0) {
+        expect(pages.length).toBeLessThan(20);
+        const { result, body, text } = await call('get_bars', calls.shift());
+        expect(result.isError).not.toBe(true);
+        expect(text.length).toBeLessThanOrEqual(MAX);
+        pages.push(body);
+        calls.push(...(body.next_calls ?? []));
+      }
+      return pages;
+    };
+    const times = (pages: any[], symbol: string): string[] =>
+      pages.flatMap(page => (page.bars[symbol] ?? []).map((bar: Bar) => bar.t)).sort();
+
+    it('leaves an answer that fits as the platform sent it', async () => {
+      const answer = { success: true, timeframe: '1Day', bars: { SPY: series('2026-12-07T05:00:00Z', 5, 24 * HOUR, 16 * HOUR).bars }, notes: [] };
+      upstream(answer);
+      expect((await call('get_bars', { symbols: ['SPY'], start: '2026-12-07' })).body).toEqual(answer);
+    });
+
+    it('returns the oldest bars from a start, and the call that returns the rest', async () => {
+      const { bars } = series('2022-01-03T05:00:00Z', 900, 24 * HOUR, 16 * HOUR);
+      platform({ SPY: { lasts: 16 * HOUR, bars } });
+      const { body } = await call('get_bars', { symbols: ['SPY'], feed: 'sip', start: '2022-01-03', end: '2026-12-01' });
+      const kept = body.bars.SPY.length;
+      expect(kept).toBeGreaterThan(400);
+      expect(body).toMatchObject({ truncated: true, bars_omitted: { SPY: 900 - kept }, notes: ['Split-adjusted.'] });
+      expect(body.bars.SPY[0].t).toBe('2022-01-03T05:00:00Z');
+      expect(body.next_calls).toEqual([{ symbols: ['SPY'], feed: 'sip', start: bars[kept].t, end: '2026-12-01', limit: 900 - kept }]);
+      expect(body.size_note).toContain('next_calls');
+    });
+
+    it('returns the newest bars when no start is given, and the call that goes back from them', async () => {
+      const { bars } = series('2022-01-03T05:00:00Z', 900, 24 * HOUR, 16 * HOUR);
+      platform({ SPY: { lasts: 16 * HOUR, bars } });
+      const { body } = await call('get_bars', { symbols: ['SPY'] });
+      const kept = body.bars.SPY.length;
+      expect(body.bars.SPY.at(-1).t).toBe(bars[899].t);
+      expect(body.next_calls).toEqual([{ symbols: ['SPY'], end: bars[900 - kept].t, limit: 900 - kept }]);
+    });
+
+    it('names a symbol it had no room for, and keeps an empty list for one without bars', async () => {
+      platform({
+        SPY: series('2024-01-01T05:00:00Z', 400, 24 * HOUR, 16 * HOUR),
+        NONE: { lasts: HOUR, bars: [] },
+        XLE: series('2024-01-01T05:00:00Z', 600, 24 * HOUR, 16 * HOUR),
+        QQQ: series('2024-01-01T05:00:00Z', 7, 24 * HOUR, 16 * HOUR),
+      });
+      const { body } = await call('get_bars', { symbols: ['SPY', 'XLE', 'QQQ', 'NONE'], start: '2024-01-01' });
+      expect(body.bars.SPY).toHaveLength(400);
+      expect(body.bars.NONE).toEqual([]);
+      expect(Object.keys(body.bars)).not.toContain('QQQ');
+      expect(body.bars_omitted).toEqual({ XLE: 600 - body.bars.XLE.length, QQQ: 7 });
+      expect(body.next_calls[1]).toEqual({ symbols: ['QQQ'], start: '2024-01-01' });
+    });
+
+    it('never cuts a symbol so near its newest bar that the platform reads the end as now', async () => {
+      // The end of the next call is the oldest minute kept, and an end in the last 25 minutes means now.
+      for (let first = 440; first <= 560; first += 20) {
+        platform({ SPY: series('2026-12-14T00:00:00Z', first, 60_000, 60_000), XLE: series('2026-12-14T00:00:00Z', 600, 60_000, 60_000) });
+        const { body } = await call('get_bars', { symbols: ['SPY', 'XLE'], timeframe: '1Min' });
+        for (const bars of Object.values<Bar[]>(body.bars)) expect(bars.length).toBeGreaterThan(25);
+      }
+    });
+
+    // One day starts at 05:00Z for a stock and at 00:00Z for a crypto pair.
+    const days = {
+      SPY: series('2010-01-01T05:00:00Z', 3_000, 24 * HOUR, 16 * HOUR),
+      'BTC/USD': series('2012-01-01T00:00:00Z', 2_000, 24 * HOUR, 24 * HOUR),
+      XLE: series('2010-01-01T05:00:00Z', 700, 24 * HOUR, 16 * HOUR),
+    };
+    // SPY trades every minute and XYZ every two hours, so their bars cover very different spans.
+    const minutes = {
+      SPY: series('2026-11-02T00:00:00Z', 9_000, 60_000, 60_000),
+      XYZ: series('2026-10-01T00:00:00Z', 900, 2 * HOUR, 60_000),
+    };
+    it.each<[string, Record<string, Series>, Record<string, unknown>, Record<string, [number, number]>]>([
+      ['days from a start', days, { start: '2010-01-01' }, { SPY: [0, 1_000], 'BTC/USD': [0, 1_000], XLE: [0, 700] }],
+      ['the newest days', days, {}, { SPY: [2_000, 3_000], 'BTC/USD': [1_000, 2_000], XLE: [0, 700] }],
+      ['800 minutes from a start', minutes, { timeframe: '1Min', start: '2026-10-01', limit: 800 }, { SPY: [0, 800], XYZ: [0, 800] }],
+      ['the newest 800 minutes', minutes, { timeframe: '1Min', limit: 800 }, { SPY: [8_200, 9_000], XYZ: [100, 900] }],
+    ])('returns exactly the bars asked for, each once: %s', async (_name, book, args, asked) => {
+      platform(book);
+      const pages = await readOn({ symbols: Object.keys(book), ...args });
+      for (const [symbol, [from, to]] of Object.entries(asked)) {
+        expect(times(pages, symbol)).toEqual(book[symbol].bars.slice(from, to).map(bar => bar.t));
+      }
+    });
+
+    const odd = Array.from({ length: 2_000 }, () => ({ time: 'yesterday', close: 739.05, note: 'n'.repeat(30) }));
+    it.each([
+      ['bars without a time', { success: true, bars: { SPY: odd } }],
+      ['a list instead of bars per symbol', { success: true, bars: odd }],
+      ['no bars at all', { success: true, data: odd }],
+    ])('refuses a large answer it cannot split rather than guess: %s', async (_name, answer) => {
+      upstream(answer);
+      const { result, body, text } = await call('get_bars', { symbols: ['SPY'], start: '2022-01-03' });
+      expect(result.isError).toBe(true);
+      expect(text.length).toBeLessThan(1_000);
+      expect(body.code).toBe('answer_too_large');
+      expect(body.error).toContain('fewer symbols');
+    });
+
+    it('bounds a huge failure like every other tool', async () => {
+      upstream({ error: 'Data feed refused the request', trace: 't'.repeat(200_000) }, 502);
+      const { result, body, text } = await call('get_bars', { symbols: ['SPY'] });
+      expect(result.isError).toBe(true);
+      expect(text.length).toBeLessThan(2_000);
+      expect(body).toMatchObject({ error: 'Data feed refused the request', upstream_status: 502 });
+    });
   });
 });

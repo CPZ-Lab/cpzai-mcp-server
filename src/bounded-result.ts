@@ -141,20 +141,20 @@ function formatWithinLimit(result: UpstreamResult, data: JsonObject, advice: str
     ok: false,
     status: 422,
     data: {
-      error: `The request succeeded, but its answer is ${size} characters with the largest fields left out, and ${MAX_ANSWER_CHARS} is the most one answer can hold. ${advice}`,
+      error: `The request succeeded, but what it returned is too large to send: ${size} characters, and ${MAX_ANSWER_CHARS} is the most one answer can hold. ${advice}`,
       code: 'answer_too_large',
     },
   });
 }
 
-const FAILURE_FIELDS = ['code', 'request_id', 'upstream_status', 'upstream_code', 'operation_outcome', 'guidance'];
+const FAILURE_FIELDS = ['code', 'request_id', 'upstream_status', 'upstream_code', 'error_code', 'operation_outcome', 'guidance'];
 
 /** What a failure says, whether its error is text or an object with a message inside. */
 function failureMessage(data: JsonObject): string {
   const nested = isObject(data.error) ? data.error.message : data.error;
-  const messages = [nested, data.message].filter((text): text is string => typeof text === 'string' && text !== '');
-  if (messages.length === 0) messages.push(JSON.stringify(data.error ?? null));
-  return [...new Set(messages)].map(text => textPage(text, 0, 2_000, 4_000)).join(': ');
+  const found = [nested, data.message].filter((text): text is string => typeof text === 'string' && text !== '');
+  const messages = [...new Set(found.length > 0 ? found : [JSON.stringify(data.error ?? null)])];
+  return messages.map(text => textPage(text, 0, 4_000 / messages.length, 8_000 / messages.length)).join(': ');
 }
 
 /** A failure keeps its message, codes, request id and outcome, however large the upstream diagnostics are. */
@@ -162,7 +162,11 @@ function formatFailure(result: UpstreamResult) {
   const size = sizeOf(result.data);
   if (size <= MAX_ANSWER_CHARS - 100) return formatResult(result);
   const data: JsonObject = isObject(result.data) ? { ...result.data } : { error: result.data };
-  if (isObject(data.error)) data.upstream_code ??= data.error.code;
+  if (isObject(data.error)) {
+    data.upstream_code ??= data.error.code;
+    // The code inside the error can be more exact than the one around it: keep both.
+    if (data.error.code !== data.upstream_code) data.error_code = data.error.code;
+  }
   return formatResult({
     ...result,
     data: {
@@ -376,4 +380,92 @@ export function formatRecord(result: UpstreamResult, options: { readWith: string
     + `omitted_fields names each one with its size in characters. ${options.readWith}`;
   const budget = MAX_ANSWER_CHARS - sizeOf({ ...envelope, data: {} }) - sizeOf(note) - 100;
   return formatWithinLimit(result, { ...envelope, data: shorten(record, budget, budget), size_note: note }, options.readWith);
+}
+
+/**
+ * The smallest part of a symbol worth returning. The platform reads an `end` in
+ * the last 25 minutes as now and returns the bar in progress with it, so a call
+ * that goes back from fewer one-minute bars than this could repeat one.
+ */
+const MIN_PART_BARS = 30;
+
+interface BarsRequest {
+  symbols: string[];
+  timeframe?: string;
+  feed?: string;
+  start?: string;
+  end?: string;
+  limit?: number;
+}
+
+/**
+ * Price history, filled symbol by symbol in the order the platform sends them.
+ * `next_calls` holds the arguments of the calls that return the rest: one for
+ * the symbol that was cut, counted to exactly the bars it still owes, and one
+ * for the symbols there was no room for. With a start the platform returns the
+ * first bars from it, so the oldest are kept and that call starts at the first
+ * bar left out. Without one it returns the newest, so those are kept and that
+ * call ends where they begin: a bar that runs past the end is not returned.
+ */
+export function formatBars(result: UpstreamResult, request: BarsRequest) {
+  if (!result.ok) return formatFailure(result);
+  const fullSize = sizeOf(result.data);
+  if (fullSize <= MAX_ANSWER_CHARS) return formatResult(result);
+
+  const advice = 'Ask for fewer symbols, a shorter window or a smaller limit.';
+  const envelope = isObject(result.data) ? result.data : { data: result.data };
+  const history = isObject(envelope.bars) ? Object.entries(envelope.bars) : [];
+  if (history.length === 0 || !history.every((entry): entry is [string, unknown[]] => Array.isArray(entry[1]))) {
+    return formatWithinLimit(result, envelope, advice);
+  }
+
+  const forward = request.start !== undefined;
+  const answerWith = (bars: JsonObject, omitted: Record<string, number>, nextCalls: BarsRequest[]) => ({
+    ...envelope,
+    bars,
+    truncated: true,
+    bars_omitted: omitted,
+    next_calls: nextCalls,
+    size_note: `The full answer is ${fullSize} characters, so some bars are left out: bars_omitted counts them per symbol. `
+      + `A symbol in it has its ${forward ? 'oldest' : 'newest'} bars here, or none. Each entry of next_calls holds the arguments of a get_bars call that returns more of them.`,
+  });
+
+  const symbols = history.map(([symbol]) => symbol);
+  const counts = Object.fromEntries(history.map(([symbol, list]) => [symbol, list.length]));
+  // Room for both calls, the second naming every symbol, and for the times they carry.
+  const available = MAX_ANSWER_CHARS - 200 - sizeOf(answerWith({}, counts, [{ ...request, symbols }, { ...request, symbols }]));
+
+  const bars: JsonObject = {};
+  const omitted: Record<string, number> = {};
+  const nextCalls: BarsRequest[] = [];
+  const waiting: string[] = [];
+  let used = 0;
+  for (const [symbol, list] of history) {
+    used += sizeOf(symbol) + 4;
+    const roomLeft = nextCalls.length === 0 && waiting.length === 0;
+    const ordered = forward ? list : [...list].reverse();
+    let count = 0;
+    while (roomLeft && count < ordered.length) {
+      const size = sizeOf(ordered[count]) + 1;
+      if (used + size > available) break;
+      used += size;
+      count += 1;
+    }
+    if (count < list.length && count < MIN_PART_BARS) count = 0;
+    if (count > 0 || list.length === 0) bars[symbol] = forward ? list.slice(0, count) : list.slice(list.length - count);
+    if (count === list.length) continue;
+
+    omitted[symbol] = list.length - count;
+    if (count === 0) {
+      waiting.push(symbol);
+      continue;
+    }
+    const edge = forward ? list[count] : list[list.length - count];
+    if (!isObject(edge) || typeof edge.t !== 'string') return formatWithinLimit(result, envelope, advice);
+    nextCalls.push({ ...request, symbols: [symbol], [forward ? 'start' : 'end']: edge.t, limit: omitted[symbol] });
+  }
+  // Not one symbol had room: asking again would end here again.
+  if (waiting.length > 0 && Object.values(bars).flat().length === 0) return formatWithinLimit(result, envelope, advice);
+  if (waiting.length > 0) nextCalls.push({ ...request, symbols: waiting });
+  return formatWithinLimit(result, answerWith(bars, omitted, nextCalls), advice);
 }
