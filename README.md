@@ -4,7 +4,7 @@ A Model Context Protocol adapter for [CPZAI](https://ai.cpz-lab.com): strategies
 
 **Hosted endpoint:** `https://mcp.cpz-lab.com/mcp`
 **Transport:** stateless Streamable HTTP
-**Current source:** version 1.6.0: 39 tools, three guide resources, two workflow prompts.
+**Current source:** version 1.6.1: 39 tools, three guide resources, two workflow prompts.
 **Public page and documentation:** `https://mcp.cpz-lab.com/` (also at `/docs`)
 
 This README describes the updated source, not a completed production deployment. Use your connected client's `tools/list`, `resources/list`, and `prompts/list` to verify deployed capabilities. The previous source registered 21 tools; old references to 18 tools or a proposed 29-tool release were inaccurate.
@@ -106,7 +106,7 @@ All list tools except `list_watchlist` and `list_overlays` take `limit` (integer
 
 After a full page of 100, the next one is `{"limit":100,"offset":100}`. An upstream error is not an empty final page.
 
-`get_bars` accepts `symbols`, `timeframe`, `start`, `end`, `limit` (1–10,000 bars per symbol), and `feed` (`iex` or `sip`, subject to provider entitlements). Supported timeframes are `1Min`, `5Min`, `15Min`, `30Min`, `1Hour`, `2Hour`, `4Hour`, `1Day`, `1Week`, and `1Month`.
+`get_bars` accepts `symbols`, `timeframe`, `start`, `end`, `limit` (1–10,000 bars per symbol), and `feed` (`iex` or `sip`, subject to provider entitlements). Supported timeframes are `1Min`, `5Min`, `15Min`, `30Min`, `1Hour`, `2Hour`, `4Hour`, `1Day`, `1Week`, and `1Month`. One answer holds about 500 bars in all. A larger history is cut at one moment for every symbol, with `truncated: true` and the bars left out counted per symbol in `bars_omitted`. With a `start`, the oldest bars come first and `next_start` is the `start` of the next call; without one, the newest come first and `next_end` is the `end` of the next call. Keep the other arguments the same.
 
 Middle-office lists support optional `entity_id` for an entity book where the caller is an active member; otherwise they use the personal book. Preserve minor-unit decimal strings as exact values rather than converting them to JavaScript numbers.
 
