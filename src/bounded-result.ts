@@ -421,7 +421,8 @@ interface BarsRequest {
  * call returns the rest with no bar missing or repeated. With a start the
  * platform returns the first bars from it, so the oldest are kept and
  * `next_start` continues; without one it returns the newest, so those are kept
- * and `next_end` goes back from them.
+ * and `next_end` goes back from them. `next_limit` ends the reading at the bars
+ * first asked for, however long the history is.
  */
 export function formatBars(result: UpstreamResult, request: BarsRequest) {
   if (!result.ok) return formatFailure(result);
@@ -437,7 +438,7 @@ export function formatBars(result: UpstreamResult, request: BarsRequest) {
   const forward = request.start !== undefined;
   const note = `The full answer is ${fullSize} characters, so this is its ${forward ? 'oldest' : 'newest'} part: for every symbol, the bars `
     + `${forward ? 'before next_start' : 'from next_end on'}. bars_omitted counts the bars left out. `
-    + `For those, call get_bars again with the same arguments and ${forward ? 'start set to next_start' : 'end set to next_end'}.`;
+    + `For those, call get_bars again with the same arguments, ${forward ? 'start set to next_start' : 'end set to next_end'} and limit set to next_limit.`;
   const answerWith = (cut: number, keep: (at: number) => boolean) => {
     const bars: JsonObject = {};
     const omitted: Record<string, number> = {};
@@ -447,7 +448,16 @@ export function formatBars(result: UpstreamResult, request: BarsRequest) {
       if (kept.length < list.length) omitted[symbol] = list.length - kept.length;
     }
     const next = new Date(cut).toISOString().replace('.000Z', 'Z');
-    return { ...envelope, bars, truncated: true, [forward ? 'next_start' : 'next_end']: next, bars_omitted: omitted, size_note: note };
+    return {
+      ...envelope,
+      bars,
+      truncated: true,
+      [forward ? 'next_start' : 'next_end']: next,
+      // The limit counts from the new window, so repeating it would read past the bars asked for.
+      next_limit: Math.max(...Object.values(omitted)),
+      bars_omitted: omitted,
+      size_note: note,
+    };
   };
 
   // A symbol that filled `limit` has bars beyond the ones it returned. A cut
