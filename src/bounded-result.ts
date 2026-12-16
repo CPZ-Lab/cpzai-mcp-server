@@ -382,48 +382,30 @@ export function formatRecord(result: UpstreamResult, options: { readWith: string
   return formatWithinLimit(result, { ...envelope, data: shorten(record, budget, budget), size_note: note }, options.readWith);
 }
 
-const DAY_MS = 86_400_000;
-const INTRADAY_MINUTES: Record<string, number> = {
-  '1Min': 1, '5Min': 5, '15Min': 15, '30Min': 30, '1Hour': 60, '2Hour': 120, '4Hour': 240,
-};
-
-interface TimedBar {
-  /** Where the bar starts: its time for intraday bars, its UTC date for longer ones. */
-  at: number;
-  bar: unknown;
-}
-
-/** Each symbol's bars, oldest first as the platform sends them, or null when they are not what it documents. */
-function timeBars(bars: unknown, stepMs: number): Map<string, TimedBar[]> | null {
-  if (!isObject(bars)) return null;
-  const timed = new Map<string, TimedBar[]>();
-  for (const [symbol, list] of Object.entries(bars)) {
-    if (!Array.isArray(list)) return null;
-    const entries = list.map((bar: unknown) => {
-      const ms = isObject(bar) && typeof bar.t === 'string' ? Date.parse(bar.t) : NaN;
-      // A day starts at 00:00Z for crypto and 04:00Z or 05:00Z for stocks: one date, one place to cut.
-      return { at: stepMs > 0 ? ms : Math.floor(ms / DAY_MS) * DAY_MS, bar };
-    });
-    if (entries.some(({ at }) => Number.isNaN(at))) return null;
-    timed.set(symbol, entries);
-  }
-  return timed;
-}
+/**
+ * The smallest part of a symbol worth returning. The platform reads an `end` in
+ * the last 25 minutes as now and returns the bar in progress with it, so a call
+ * that goes back from fewer one-minute bars than this could repeat one.
+ */
+const MIN_PART_BARS = 30;
 
 interface BarsRequest {
+  symbols: string[];
   timeframe?: string;
+  feed?: string;
   start?: string;
+  end?: string;
   limit?: number;
 }
 
 /**
- * Price history, cut at one moment for every symbol so that a single follow-up
- * call returns the rest with no bar missing or repeated. With a start the
- * platform returns the first bars from it, so the oldest are kept and
- * `next_start` continues; without one it returns the newest, so those are kept
- * and `next_end` goes back from them. `next_limit`, the most bars any symbol
- * still owes, ends the reading once every symbol has the bars first asked for. A
- * symbol that owed fewer can return some beyond its own: real bars, in order.
+ * Price history, filled symbol by symbol in the order the platform sends them.
+ * `next_calls` holds the arguments of the calls that return the rest: one for
+ * the symbol that was cut, counted to exactly the bars it still owes, and one
+ * for the symbols there was no room for. With a start the platform returns the
+ * first bars from it, so the oldest are kept and that call starts at the first
+ * bar left out. Without one it returns the newest, so those are kept and that
+ * call ends where they begin: a bar that runs past the end is not returned.
  */
 export function formatBars(result: UpstreamResult, request: BarsRequest) {
   if (!result.ok) return formatFailure(result);
@@ -432,61 +414,58 @@ export function formatBars(result: UpstreamResult, request: BarsRequest) {
 
   const advice = 'Ask for fewer symbols, a shorter window or a smaller limit.';
   const envelope = isObject(result.data) ? result.data : { data: result.data };
-  const stepMs = (INTRADAY_MINUTES[request.timeframe ?? '1Day'] ?? 0) * 60_000;
-  const timed = timeBars(envelope.bars, stepMs);
-  if (!timed) return formatWithinLimit(result, envelope, advice);
+  const history = isObject(envelope.bars) ? Object.entries(envelope.bars) : [];
+  if (!history.every((entry): entry is [string, unknown[]] => Array.isArray(entry[1]))) {
+    return formatWithinLimit(result, envelope, advice);
+  }
 
   const forward = request.start !== undefined;
-  const note = `The full answer is ${fullSize} characters, so this is its ${forward ? 'oldest' : 'newest'} part: for every symbol, the bars `
-    + `${forward ? 'before next_start' : 'from next_end on'}. bars_omitted counts the bars left out. `
-    + `For those, call get_bars again with the same arguments, ${forward ? 'start set to next_start' : 'end set to next_end'} and limit set to next_limit.`;
-  const answerWith = (cut: number, keep: (at: number) => boolean) => {
-    const bars: JsonObject = {};
-    const omitted: Record<string, number> = {};
-    for (const [symbol, list] of timed) {
-      const kept = list.filter(({ at }) => keep(at));
-      bars[symbol] = kept.map(({ bar }) => bar);
-      if (kept.length < list.length) omitted[symbol] = list.length - kept.length;
-    }
-    const next = new Date(cut).toISOString().replace('.000Z', 'Z');
-    return {
-      ...envelope,
-      bars,
-      truncated: true,
-      [forward ? 'next_start' : 'next_end']: next,
-      // The limit counts from the new window, so repeating it would read past the bars asked for.
-      next_limit: Math.max(...Object.values(omitted)),
-      bars_omitted: omitted,
-      size_note: note,
-    };
-  };
+  const answerWith = (bars: JsonObject, omitted: Record<string, number>, nextCalls: BarsRequest[]) => ({
+    ...envelope,
+    bars,
+    truncated: true,
+    bars_omitted: omitted,
+    next_calls: nextCalls,
+    size_note: `The full answer is ${fullSize} characters, so some bars are left out: bars_omitted counts them per symbol. `
+      + `A symbol in it has its ${forward ? 'oldest' : 'newest'} bars here, or none. Each entry of next_calls holds the arguments of a get_bars call that returns more of them.`,
+  });
 
-  // A symbol that filled `limit` has bars beyond the ones it returned. A cut
-  // beyond them would skip those, so it stays inside what every such symbol has.
-  // Without a limit the platform stops at 1,000 bars, more than one answer holds.
-  const { limit = Infinity } = request;
-  const full = [...timed.values()].filter(list => list.length >= limit);
-  const latestCut = Math.min(...full.map(list => list[list.length - 1].at));
-  const earliestCut = Math.max(...full.map(list => list[0].at));
+  const symbols = history.map(([symbol]) => symbol);
+  const counts = Object.fromEntries(history.map(([symbol, list]) => [symbol, list.length]));
+  // Room for both calls, the second naming every symbol, and for the times they carry.
+  const available = MAX_ANSWER_CHARS - 200 - sizeOf(answerWith({}, counts, [{ ...request, symbols }, { ...request, symbols }]));
 
-  const available = MAX_ANSWER_CHARS - sizeOf(answerWith(0, () => false));
-  const inOrder = [...timed.values()].flat().sort((a, b) => (forward ? a.at - b.at : b.at - a.at));
-  let cut: number | undefined;
+  const bars: JsonObject = {};
+  const omitted: Record<string, number> = {};
+  const nextCalls: BarsRequest[] = [];
+  const waiting: string[] = [];
   let used = 0;
-  for (let i = 0; i < inOrder.length - 1; i += 1) {
-    used += sizeOf(inOrder[i].bar) + 1;
-    if (used > available) break;
-    const here = inOrder[i].at;
-    const next = inOrder[i + 1].at;
-    if (here === next) continue;
-    if (forward) {
-      if (next <= latestCut) cut = next;
-    } else if (here >= earliestCut && next + stepMs <= here) {
-      // The platform leaves out a bar that runs past `end`, so none of the rest may.
-      cut = here;
+  for (const [symbol, list] of history) {
+    used += sizeOf(symbol) + 4;
+    const roomLeft = nextCalls.length === 0 && waiting.length === 0;
+    const ordered = forward ? list : [...list].reverse();
+    let count = 0;
+    while (roomLeft && count < ordered.length) {
+      const size = sizeOf(ordered[count]) + 1;
+      if (used + size > available) break;
+      used += size;
+      count += 1;
     }
+    if (count < list.length && count < MIN_PART_BARS) count = 0;
+    if (count > 0 || list.length === 0) bars[symbol] = forward ? list.slice(0, count) : list.slice(list.length - count);
+    if (count === list.length) continue;
+
+    omitted[symbol] = list.length - count;
+    if (count === 0) {
+      waiting.push(symbol);
+      continue;
+    }
+    const edge = forward ? list[count] : list[list.length - count];
+    if (!isObject(edge) || typeof edge.t !== 'string') return formatWithinLimit(result, envelope, advice);
+    nextCalls.push({ ...request, symbols: [symbol], [forward ? 'start' : 'end']: edge.t, limit: omitted[symbol] });
   }
-  if (cut === undefined) return formatWithinLimit(result, envelope, advice);
-  const at = cut;
-  return formatWithinLimit(result, answerWith(at, forward ? start => start < at : start => start >= at), advice);
+  // Not one symbol had room: asking again would end here again.
+  if (waiting.length > 0 && Object.values(bars).flat().length === 0) return formatWithinLimit(result, envelope, advice);
+  if (waiting.length > 0) nextCalls.push({ ...request, symbols: waiting });
+  return formatWithinLimit(result, answerWith(bars, omitted, nextCalls), advice);
 }
