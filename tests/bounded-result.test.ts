@@ -253,6 +253,25 @@ describe('answers an MCP client can read', () => {
     }
   });
 
+  it.each([
+    [{ error: { trace: 't'.repeat(90_000), message: 'Rejected by the store' } }, 'Rejected by the store'],
+    [{ error: 'bad_request', message: 'The filter is not valid', trace: 't'.repeat(90_000) }, 'bad_request: The filter is not valid'],
+  ])('finds the message of a large structured failure', async (failure, message) => {
+    upstream(failure, 400);
+    const { body, text } = await call('list_orders');
+    expect(body.error).toBe(message);
+    expect(text.length).toBeLessThan(2_000);
+  });
+
+  it('says so when an entry can be neither returned nor named', async () => {
+    const provenance = { source: 'sdk', ['k'.repeat(8_000)]: 'v'.repeat(90_000), later: 1 };
+    upstream({ data: { id: uuid(1), provenance } });
+    const { body } = await call('get_order', { id: uuid(1), field: '/provenance' });
+    expect(body.data).toMatchObject({ value: { source: 'sdk', later: 1 }, total: 3, next_offset: null });
+    expect(body.data.omitted_fields).toBeUndefined();
+    expect(body.data.size_note).toContain('1 of the entries');
+  });
+
   it('names only some of the fields of a very wide record when one is unknown', async () => {
     upstream({ data: { id: uuid(1), ...Object.fromEntries(Array.from({ length: 9_000 }, (_, i) => [`field_${i}`, i])) } });
     const { body, text } = await call('get_order', { id: uuid(1), field: '/nope' });
