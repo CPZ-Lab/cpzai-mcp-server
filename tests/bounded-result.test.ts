@@ -378,9 +378,9 @@ describe('answers an MCP client can read', () => {
     type Bar = { t: string; o: number; h: number; l: number; c: number; v: number; vw: number; n: number };
     /** `lasts` is how long after its start the trading a bar covers ends. */
     interface Series { lasts: number; bars: Bar[] }
-    const series = (from: string, count: number, every: number, lasts: number, keep: (ms: number) => boolean = () => true): Series => ({
+    const series = (from: string, count: number, every: number, lasts: number): Series => ({
       lasts,
-      bars: Array.from({ length: count }, (_, i) => Date.parse(from) + i * every).filter(keep)
+      bars: Array.from({ length: count }, (_, i) => Date.parse(from) + i * every)
         .map(ms => ({ t: iso(ms), o: 739.05, h: 740.24, l: 733.44, c: 739.05, v: 42192597, vw: 738.105216, n: 581872 })),
     });
 
@@ -401,21 +401,22 @@ describe('answers an MCP client can read', () => {
       return new Response(JSON.stringify({ success: true, feed: 'sip', adjustment: 'split', bars, notes: ['Split-adjusted.'] }), { status: 200 });
     });
 
-    /** Follow next_start or next_end, and next_limit, until an answer is whole; the answers in call order. */
+    /** Make the first call and every call it leads to; the answers in call order. */
     const readOn = async (args: Record<string, unknown>) => {
       const pages: any[] = [];
-      let next = args;
-      while (pages.length < 100) {
-        const { result, body, text } = await call('get_bars', next);
+      const calls = [args];
+      while (calls.length > 0) {
+        expect(pages.length).toBeLessThan(20);
+        const { result, body, text } = await call('get_bars', calls.shift());
         expect(result.isError).not.toBe(true);
         expect(text.length).toBeLessThanOrEqual(MAX);
         pages.push(body);
-        if (!body.truncated) return pages;
-        next = { ...next, limit: body.next_limit, ...(args.start ? { start: body.next_start } : { end: body.next_end }) };
+        calls.push(...(body.next_calls ?? []));
       }
-      throw new Error('never finished');
+      return pages;
     };
-    const times = (pages: any[], symbol: string): string[] => pages.flatMap(page => page.bars[symbol].map((bar: Bar) => bar.t));
+    const times = (pages: any[], symbol: string): string[] =>
+      pages.flatMap(page => (page.bars[symbol] ?? []).map((bar: Bar) => bar.t)).sort();
 
     it('leaves an answer that fits as the platform sent it', async () => {
       const answer = { success: true, timeframe: '1Day', bars: { SPY: series('2026-12-07T05:00:00Z', 5, 24 * HOUR, 16 * HOUR).bars }, notes: [] };
@@ -423,92 +424,73 @@ describe('answers an MCP client can read', () => {
       expect((await call('get_bars', { symbols: ['SPY'], start: '2026-12-07' })).body).toEqual(answer);
     });
 
-    it('stops a long history early and continues from where it stopped', async () => {
-      const spy = series('2022-01-03T05:00:00Z', 900, 24 * HOUR, 16 * HOUR);
-      platform({ SPY: spy });
-      const pages = await readOn({ symbols: ['SPY'], start: '2022-01-03', end: '2026-12-01' });
-      expect(pages.length).toBeGreaterThan(1);
-      expect(times(pages, 'SPY')).toEqual(spy.bars.map(bar => bar.t));
-      const [first] = pages;
-      expect(first.bars.SPY[0].t).toBe('2022-01-03T05:00:00Z');
-      expect(first.bars.SPY.length).toBeGreaterThan(350);
-      expect(first.bars_omitted).toEqual({ SPY: 900 - first.bars.SPY.length });
-      expect(first.next_start).toBe(`${spy.bars[first.bars.SPY.length].t.slice(0, 10)}T00:00:00Z`);
-      expect(first.next_end).toBeUndefined();
-      expect(first.notes).toEqual(['Split-adjusted.']);
-      expect(first.size_note).toContain('next_start');
+    it('returns the oldest bars from a start, and the call that returns the rest', async () => {
+      const { bars } = series('2022-01-03T05:00:00Z', 900, 24 * HOUR, 16 * HOUR);
+      platform({ SPY: { lasts: 16 * HOUR, bars } });
+      const { body } = await call('get_bars', { symbols: ['SPY'], feed: 'sip', start: '2022-01-03', end: '2026-12-01' });
+      const kept = body.bars.SPY.length;
+      expect(kept).toBeGreaterThan(400);
+      expect(body).toMatchObject({ truncated: true, bars_omitted: { SPY: 900 - kept }, notes: ['Split-adjusted.'] });
+      expect(body.bars.SPY[0].t).toBe('2022-01-03T05:00:00Z');
+      expect(body.next_calls).toEqual([{ symbols: ['SPY'], feed: 'sip', start: bars[kept].t, end: '2026-12-01', limit: 900 - kept }]);
+      expect(body.size_note).toContain('next_calls');
     });
 
-    it('keeps the newest bars when no start is given, and goes back from there', async () => {
-      const spy = series('2022-01-03T05:00:00Z', 900, 24 * HOUR, 16 * HOUR);
-      platform({ SPY: spy });
-      const pages = await readOn({ symbols: ['SPY'] });
-      expect(pages.length).toBeGreaterThan(1);
-      expect(pages[0].bars.SPY.at(-1).t).toBe(spy.bars.at(-1)!.t);
-      expect(pages[0].next_start).toBeUndefined();
-      expect(pages[0].size_note).toContain('next_end');
-      expect(times([...pages].reverse(), 'SPY')).toEqual(spy.bars.map(bar => bar.t));
+    it('returns the newest bars when no start is given, and the call that goes back from them', async () => {
+      const { bars } = series('2022-01-03T05:00:00Z', 900, 24 * HOUR, 16 * HOUR);
+      platform({ SPY: { lasts: 16 * HOUR, bars } });
+      const { body } = await call('get_bars', { symbols: ['SPY'] });
+      const kept = body.bars.SPY.length;
+      expect(body.bars.SPY.at(-1).t).toBe(bars[899].t);
+      expect(body.next_calls).toEqual([{ symbols: ['SPY'], end: bars[900 - kept].t, limit: 900 - kept }]);
     });
 
-    it.each([
-      ['forward', { start: '2024-01-01' }],
-      ['backward', {}],
-    ])('returns every bar of stocks and crypto once, reading %s', async (_direction, window) => {
-      // One day starts at 05:00Z for a stock and at 00:00Z for a crypto pair.
-      const book = {
-        SPY: series('2024-01-01T05:00:00Z', 500, 24 * HOUR, 16 * HOUR),
-        'BTC/USD': series('2024-01-01T00:00:00Z', 500, 24 * HOUR, 24 * HOUR),
-      };
-      platform(book);
-      const pages = await readOn({ symbols: ['SPY', 'BTC/USD'], ...window });
-      expect(pages.length).toBeGreaterThan(1);
-      for (const [symbol, { bars }] of Object.entries(book)) {
-        expect(times(pages, symbol).sort()).toEqual(bars.map(bar => bar.t));
+    it('names a symbol it had no room for, and keeps an empty list for one without bars', async () => {
+      platform({
+        SPY: series('2024-01-01T05:00:00Z', 400, 24 * HOUR, 16 * HOUR),
+        NONE: { lasts: HOUR, bars: [] },
+        XLE: series('2024-01-01T05:00:00Z', 600, 24 * HOUR, 16 * HOUR),
+        QQQ: series('2024-01-01T05:00:00Z', 7, 24 * HOUR, 16 * HOUR),
+      });
+      const { body } = await call('get_bars', { symbols: ['SPY', 'XLE', 'QQQ', 'NONE'], start: '2024-01-01' });
+      expect(body.bars.SPY).toHaveLength(400);
+      expect(body.bars.NONE).toEqual([]);
+      expect(Object.keys(body.bars)).not.toContain('QQQ');
+      expect(body.bars_omitted).toEqual({ XLE: 600 - body.bars.XLE.length, QQQ: 7 });
+      expect(body.next_calls[1]).toEqual({ symbols: ['QQQ'], start: '2024-01-01' });
+    });
+
+    it('never cuts a symbol so near its newest bar that the platform reads the end as now', async () => {
+      // The end of the next call is the oldest minute kept, and an end in the last 25 minutes means now.
+      for (let first = 440; first <= 560; first += 20) {
+        platform({ SPY: series('2026-12-14T00:00:00Z', first, 60_000, 60_000), XLE: series('2026-12-14T00:00:00Z', 600, 60_000, 60_000) });
+        const { body } = await call('get_bars', { symbols: ['SPY', 'XLE'], timeframe: '1Min' });
+        for (const bars of Object.values<Bar[]>(body.bars)) expect(bars.length).toBeGreaterThan(25);
       }
     });
 
-    it.each([
-      ['the first 800 from a start', { start: '2010-01-01', limit: 800 }, 0, 800],
-      ['the newest 800', { limit: 800 }, 4_200, 5_000],
-      ['the platform default of 1,000 from a start', { start: '2010-01-01' }, 0, 1_000],
-    ])('stops at the bars asked for when the history is longer: %s', async (_name, args, from, to) => {
-      const spy = series('2010-01-01T05:00:00Z', 5_000, 24 * HOUR, 16 * HOUR);
-      platform({ SPY: spy });
-      const pages = await readOn({ symbols: ['SPY'], ...args });
-      expect(times(pages, 'SPY').sort()).toEqual(spy.bars.slice(from, to).map(bar => bar.t));
-    });
-
-    it.each([
-      ['forward', { start: '2026-11-02T00:00:00Z' }],
-      ['backward', {}],
-    ])('returns every hour once when two sources start their hours at different minutes, reading %s', async (_direction, window) => {
-      // Open 23 hours a day, so a cut on the other grid almost always falls inside one of its bars.
-      const session = (ms: number) => new Date(ms).getUTCHours() !== 22;
-      const book = {
-        'BTC/USD': series('2026-11-02T00:00:00Z', 600, HOUR, HOUR),
-        SPXW: series('2026-11-02T00:30:00Z', 600, HOUR, HOUR, session),
-      };
+    // One day starts at 05:00Z for a stock and at 00:00Z for a crypto pair.
+    const days = {
+      SPY: series('2010-01-01T05:00:00Z', 3_000, 24 * HOUR, 16 * HOUR),
+      'BTC/USD': series('2012-01-01T00:00:00Z', 2_000, 24 * HOUR, 24 * HOUR),
+      XLE: series('2010-01-01T05:00:00Z', 700, 24 * HOUR, 16 * HOUR),
+    };
+    // SPY trades every minute and XYZ every two hours, so their bars cover very different spans.
+    const minutes = {
+      SPY: series('2026-11-02T00:00:00Z', 9_000, 60_000, 60_000),
+      XYZ: series('2026-10-01T00:00:00Z', 900, 2 * HOUR, 60_000),
+    };
+    it.each<[string, Record<string, Series>, Record<string, unknown>, Record<string, [number, number]>]>([
+      ['days from a start', days, { start: '2010-01-01' }, { SPY: [0, 1_000], 'BTC/USD': [0, 1_000], XLE: [0, 700] }],
+      ['the newest days', days, {}, { SPY: [2_000, 3_000], 'BTC/USD': [1_000, 2_000], XLE: [0, 700] }],
+      ['800 minutes from a start', minutes, { timeframe: '1Min', start: '2026-10-01', limit: 800 }, { SPY: [0, 800], XYZ: [0, 800] }],
+      ['the newest 800 minutes', minutes, { timeframe: '1Min', limit: 800 }, { SPY: [8_200, 9_000], XYZ: [100, 900] }],
+    ])('returns exactly the bars asked for, each once: %s', async (_name, book, args, asked) => {
       platform(book);
-      const pages = await readOn({ symbols: ['BTC/USD', 'SPXW'], timeframe: '1Hour', ...window });
-      expect(pages.length).toBeGreaterThan(1);
-      for (const [symbol, { bars }] of Object.entries(book)) {
-        expect(times(pages, symbol).sort()).toEqual(bars.map(bar => bar.t));
+      const pages = await readOn({ symbols: Object.keys(book), ...args });
+      for (const [symbol, [from, to]] of Object.entries(asked)) {
+        expect(times(pages, symbol)).toEqual(book[symbol].bars.slice(from, to).map(bar => bar.t));
       }
-    });
-
-    it.each([
-      ['forward', { start: '2026-11-02T14:00:00Z' }],
-      ['backward', { end: '2026-11-04T02:00:00Z' }],
-    ])('never continues past bars a symbol still owes when limit cut it short, reading %s', async (_direction, window) => {
-      // 400 minutes of SPY are less than a day; 400 tens of minutes of XYZ are almost three.
-      const book = { SPY: series('2026-11-02T14:00:00Z', 2_160, 60_000, 60_000), XYZ: series('2026-11-02T14:00:00Z', 216, 600_000, 60_000) };
-      platform(book);
-      const pages = await readOn({ symbols: ['SPY', 'XYZ'], timeframe: '1Min', limit: 400, ...window });
-      const seen = times(pages, 'SPY').map(t => Date.parse(t)).sort((a, b) => a - b);
-      expect(seen.length).toBeGreaterThanOrEqual(400);
-      expect(times(pages, 'XYZ').length).toBe(216);
-      expect(new Set(seen).size).toBe(seen.length);
-      expect(seen.at(-1)! - seen[0]).toBe((seen.length - 1) * 60_000);
     });
 
     it('refuses a large answer it cannot page rather than guess', async () => {

@@ -364,7 +364,7 @@ export function registerTools(server: McpServer, req: Request) {
 
   server.registerTool('get_bars', {
     title: 'Get Historical Bars',
-    description: 'Fetch historical OHLCV bars for one or more symbols. Supports intraday (1Min–4Hour) and daily/weekly/monthly timeframes over a date range: the historical data the real-time quote tool cannot provide. A history too large for one answer is cut short with truncated set to true, and next_start (next_end when no start was given) is where the rest begins.',
+    description: 'Fetch historical OHLCV bars for one or more symbols. Supports intraday (1Min–4Hour) and daily/weekly/monthly timeframes over a date range: the historical data the real-time quote tool cannot provide. A history too large for one answer is cut short with truncated set to true, and next_calls holds the arguments of the calls that return the rest.',
     inputSchema: z.object({
       symbols: symbols.describe('Ticker symbols (e.g. ["SOXX", "SOXL"])'),
       timeframe: z.enum(['1Min', '5Min', '15Min', '30Min', '1Hour', '2Hour', '4Hour', '1Day', '1Week', '1Month'])
