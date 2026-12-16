@@ -493,8 +493,13 @@ describe('answers an MCP client can read', () => {
       }
     });
 
-    it('refuses a large answer it cannot page rather than guess', async () => {
-      upstream({ success: true, bars: { SPY: Array.from({ length: 2_000 }, () => ({ time: 'yesterday', close: 739.05, note: 'n'.repeat(30) })) } });
+    const odd = Array.from({ length: 2_000 }, () => ({ time: 'yesterday', close: 739.05, note: 'n'.repeat(30) }));
+    it.each([
+      ['bars without a time', { success: true, bars: { SPY: odd } }],
+      ['a list instead of bars per symbol', { success: true, bars: odd }],
+      ['no bars at all', { success: true, data: odd }],
+    ])('refuses a large answer it cannot split rather than guess: %s', async (_name, answer) => {
+      upstream(answer);
       const { result, body, text } = await call('get_bars', { symbols: ['SPY'], start: '2022-01-03' });
       expect(result.isError).toBe(true);
       expect(text.length).toBeLessThan(1_000);
