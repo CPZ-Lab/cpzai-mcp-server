@@ -415,7 +415,7 @@ export function formatBars(result: UpstreamResult, request: BarsRequest) {
   const advice = 'Ask for fewer symbols, a shorter window or a smaller limit.';
   const envelope = isObject(result.data) ? result.data : { data: result.data };
   const history = isObject(envelope.bars) ? Object.entries(envelope.bars) : [];
-  if (!history.every((entry): entry is [string, unknown[]] => Array.isArray(entry[1]))) {
+  if (history.length === 0 || !history.every((entry): entry is [string, unknown[]] => Array.isArray(entry[1]))) {
     return formatWithinLimit(result, envelope, advice);
   }
 
