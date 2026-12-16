@@ -421,8 +421,9 @@ interface BarsRequest {
  * call returns the rest with no bar missing or repeated. With a start the
  * platform returns the first bars from it, so the oldest are kept and
  * `next_start` continues; without one it returns the newest, so those are kept
- * and `next_end` goes back from them. `next_limit` ends the reading at the bars
- * first asked for, however long the history is.
+ * and `next_end` goes back from them. `next_limit`, the most bars any symbol
+ * still owes, ends the reading once every symbol has the bars first asked for. A
+ * symbol that owed fewer can return some beyond its own: real bars, in order.
  */
 export function formatBars(result: UpstreamResult, request: BarsRequest) {
   if (!result.ok) return formatFailure(result);
