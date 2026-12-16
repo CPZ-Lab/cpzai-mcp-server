@@ -401,7 +401,7 @@ describe('answers an MCP client can read', () => {
       return new Response(JSON.stringify({ success: true, feed: 'sip', adjustment: 'split', bars, notes: ['Split-adjusted.'] }), { status: 200 });
     });
 
-    /** Follow next_start or next_end until an answer is whole; what each symbol returned, in call order. */
+    /** Follow next_start or next_end, and next_limit, until an answer is whole; the answers in call order. */
     const readOn = async (args: Record<string, unknown>) => {
       const pages: any[] = [];
       let next = args;
@@ -411,7 +411,7 @@ describe('answers an MCP client can read', () => {
         expect(text.length).toBeLessThanOrEqual(MAX);
         pages.push(body);
         if (!body.truncated) return pages;
-        next = { ...next, ...(args.start ? { start: body.next_start } : { end: body.next_end }) };
+        next = { ...next, limit: body.next_limit, ...(args.start ? { start: body.next_start } : { end: body.next_end }) };
       }
       throw new Error('never finished');
     };
@@ -467,7 +467,21 @@ describe('answers an MCP client can read', () => {
       }
     });
 
-    it('returns every hour once when two sources start their hours at different minutes', async () => {
+    it.each([
+      ['the first 800 from a start', { start: '2010-01-01', limit: 800 }, 0, 800],
+      ['the newest 800', { limit: 800 }, 4_200, 5_000],
+      ['the platform default of 1,000 from a start', { start: '2010-01-01' }, 0, 1_000],
+    ])('stops at the bars asked for when the history is longer: %s', async (_name, args, from, to) => {
+      const spy = series('2010-01-01T05:00:00Z', 5_000, 24 * HOUR, 16 * HOUR);
+      platform({ SPY: spy });
+      const pages = await readOn({ symbols: ['SPY'], ...args });
+      expect(times(pages, 'SPY').sort()).toEqual(spy.bars.slice(from, to).map(bar => bar.t));
+    });
+
+    it.each([
+      ['forward', { start: '2026-11-02T00:00:00Z' }],
+      ['backward', {}],
+    ])('returns every hour once when two sources start their hours at different minutes, reading %s', async (_direction, window) => {
       // Open 23 hours a day, so a cut on the other grid almost always falls inside one of its bars.
       const session = (ms: number) => new Date(ms).getUTCHours() !== 22;
       const book = {
@@ -475,7 +489,7 @@ describe('answers an MCP client can read', () => {
         SPXW: series('2026-11-02T00:30:00Z', 600, HOUR, HOUR, session),
       };
       platform(book);
-      const pages = await readOn({ symbols: ['BTC/USD', 'SPXW'], timeframe: '1Hour' });
+      const pages = await readOn({ symbols: ['BTC/USD', 'SPXW'], timeframe: '1Hour', ...window });
       expect(pages.length).toBeGreaterThan(1);
       for (const [symbol, { bars }] of Object.entries(book)) {
         expect(times(pages, symbol).sort()).toEqual(bars.map(bar => bar.t));
