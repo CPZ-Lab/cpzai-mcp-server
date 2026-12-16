@@ -153,18 +153,20 @@ const FAILURE_FIELDS = ['code', 'request_id', 'upstream_status', 'upstream_code'
 function failureMessage(data: JsonObject): string {
   const nested = isObject(data.error) ? data.error.message : data.error;
   const messages = [nested, data.message].filter((text): text is string => typeof text === 'string' && text !== '');
-  return messages.length > 0 ? [...new Set(messages)].join(': ') : JSON.stringify(data.error ?? null);
+  if (messages.length === 0) messages.push(JSON.stringify(data.error ?? null));
+  return [...new Set(messages)].map(text => textPage(text, 0, 2_000, 4_000)).join(': ');
 }
 
 /** A failure keeps its message, codes, request id and outcome, however large the upstream diagnostics are. */
 function formatFailure(result: UpstreamResult) {
   const size = sizeOf(result.data);
   if (size <= MAX_ANSWER_CHARS - 100) return formatResult(result);
-  const data = isObject(result.data) ? result.data : { error: result.data };
+  const data: JsonObject = isObject(result.data) ? { ...result.data } : { error: result.data };
+  if (isObject(data.error)) data.upstream_code ??= data.error.code;
   return formatResult({
     ...result,
     data: {
-      error: textPage(failureMessage(data), 0, 4_000, 8_000),
+      error: failureMessage(data),
       ...Object.fromEntries(FAILURE_FIELDS.filter(key => data[key] !== undefined && sizeOf(data[key]) <= 1_000).map(key => [key, data[key]])),
       size_note: `The full error is ${size} characters. This is the start of its message, with its codes and request id.`,
     },

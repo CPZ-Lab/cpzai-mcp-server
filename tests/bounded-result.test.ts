@@ -263,6 +263,13 @@ describe('answers an MCP client can read', () => {
     expect(text.length).toBeLessThan(2_000);
   });
 
+  it('keeps a short explanation beside a huge error, and the code inside an error object', async () => {
+    upstream({ error: 'e'.repeat(90_000), message: 'The filter is not valid' }, 400);
+    expect((await call('list_orders')).body.error).toMatch(/^e{2000}: The filter is not valid$/);
+    upstream({ error: { code: 'bad_filter', message: 'Invalid filter' }, trace: 't'.repeat(90_000) }, 400);
+    expect((await call('list_orders')).body).toMatchObject({ error: 'Invalid filter', upstream_code: 'bad_filter' });
+  });
+
   it('says so when an entry can be neither returned nor named', async () => {
     const provenance = { source: 'sdk', ['k'.repeat(8_000)]: 'v'.repeat(90_000), later: 1 };
     upstream({ data: { id: uuid(1), provenance } });
