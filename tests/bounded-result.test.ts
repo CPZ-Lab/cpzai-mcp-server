@@ -210,10 +210,55 @@ describe('answers an MCP client can read', () => {
   });
 
   it.each([{ field_offset: 5 }, { field_limit: 5 }])('refuses %j without a field before fetching anything', async (args) => {
-    const { result, text } = await call('get_backtest_result', { id: uuid(1), ...args });
-    expect(result.isError).toBe(true);
-    expect(text).toContain('pass field as well');
+    for (const name of ['get_strategy', 'get_backtest_result', 'get_order', 'get_risk_snapshot', 'get_data_file']) {
+      const { result, body } = await call(name, { id: uuid(1), ...args });
+      expect(result.isError).toBe(true);
+      expect(body.code).toBe('invalid_arguments');
+      expect(body.error).toContain('pass field as well');
+    }
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('keeps a field page within the limit when a long key comes first', async () => {
+    const provenance = { ['k'.repeat(3_000)]: 'v'.repeat(57_000), source: 'sdk' };
+    upstream({ data: { id: uuid(1), provenance } });
+    const { body, text } = await call('get_order', { id: uuid(1), field: '/provenance' });
+    expect(text.length).toBeLessThanOrEqual(MAX);
+    expect(body.data.value).toEqual({ source: 'sdk' });
+    expect(body.data.omitted_fields).toEqual({ [`/provenance/${'k'.repeat(3_000)}`]: 57_002 });
+  });
+
+  it('accepts every pointer it reports, however long the key', async () => {
+    const order = { id: uuid(1), status: 'filled', provenance: { source: 'sdk', ['k'.repeat(1_500)]: 'v'.repeat(90_000) } };
+    upstream({ data: order });
+    const summary = await call('get_order', { id: uuid(1) });
+    const [pointer] = Object.keys(summary.body.data.omitted_fields);
+    expect(pointer.length).toBeGreaterThan(1_500);
+    upstream({ data: order });
+    const page = await call('get_order', { id: uuid(1), field: pointer });
+    expect(page.result.isError).toBeUndefined();
+    expect(page.text.length).toBeLessThanOrEqual(MAX);
+    expect(page.body.data).toMatchObject({ type: 'string', total: 90_000 });
+  });
+
+  it('keeps the message, code and request id of a failure with huge diagnostics', async () => {
+    for (const [name, args] of [['list_orders', {}], ['get_order', { id: uuid(1) }]] as const) {
+      upstream({ error: 'Order store rejected the filter', code: 'bad_filter', trace: 't'.repeat(200_000) }, 400);
+      const { result, body, text } = await call(name, args);
+      expect(result.isError).toBe(true);
+      expect(text.length).toBeLessThan(2_000);
+      expect(body).toMatchObject({ error: 'Order store rejected the filter', upstream_code: 'bad_filter', upstream_status: 400 });
+      expect(body.request_id).toEqual(expect.any(String));
+      expect(body.size_note).toContain('full error');
+    }
+  });
+
+  it('names only some of the fields of a very wide record when one is unknown', async () => {
+    upstream({ data: { id: uuid(1), ...Object.fromEntries(Array.from({ length: 9_000 }, (_, i) => [`field_${i}`, i])) } });
+    const { body, text } = await call('get_order', { id: uuid(1), field: '/nope' });
+    expect(body.code).toBe('invalid_arguments');
+    expect(text.length).toBeLessThan(3_000);
+    expect(body.error).toMatch(/and \d+ more$/);
   });
 
   it('stays within the limit when the protected metrics themselves are huge', async () => {

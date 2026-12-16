@@ -4,7 +4,7 @@ import type { Request } from 'express';
 import { callRestApi } from './api-client.js';
 import { resolveAccessToken } from './oauth.js';
 import { formatResult, invalidArguments } from './tool-result.js';
-import { formatPage, formatRecord, recordInput } from './bounded-result.js';
+import { formatPage, formatRecord, readRecord, recordInput } from './bounded-result.js';
 import { registerExpandedTools } from './expanded-tools.js';
 import { registerOverlayTools } from './overlay-tools.js';
 
@@ -101,10 +101,8 @@ export function registerTools(server: McpServer, req: Request) {
     description: 'Get one strategy by ID, including its code. A record too large for one answer leaves out its largest fields and names them in omitted_fields; field returns one of them in pages.',
     inputSchema: recordInput('Strategy UUID'),
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
-  }, async ({ id, ...field }) => {
-    const result = await callRestApi({ method: 'GET', path: `/strategies/${id}`, ...creds });
-    return formatRecord(result, { ...field, readWith: readStrategyWith });
-  });
+  }, async ({ id, ...field }) =>
+    readRecord(field, readStrategyWith, () => callRestApi({ method: 'GET', path: `/strategies/${id}`, ...creds })));
 
   server.registerTool('create_strategy', {
     title: 'Create Strategy',
