@@ -149,16 +149,22 @@ function formatWithinLimit(result: UpstreamResult, data: JsonObject, advice: str
 
 const FAILURE_FIELDS = ['code', 'request_id', 'upstream_status', 'upstream_code', 'operation_outcome', 'guidance'];
 
+/** What a failure says, whether its error is text or an object with a message inside. */
+function failureMessage(data: JsonObject): string {
+  const nested = isObject(data.error) ? data.error.message : data.error;
+  const messages = [nested, data.message].filter((text): text is string => typeof text === 'string' && text !== '');
+  return messages.length > 0 ? [...new Set(messages)].join(': ') : JSON.stringify(data.error ?? null);
+}
+
 /** A failure keeps its message, codes, request id and outcome, however large the upstream diagnostics are. */
 function formatFailure(result: UpstreamResult) {
   const size = sizeOf(result.data);
   if (size <= MAX_ANSWER_CHARS - 100) return formatResult(result);
   const data = isObject(result.data) ? result.data : { error: result.data };
-  const message = typeof data.error === 'string' ? data.error : JSON.stringify(data.error ?? null);
   return formatResult({
     ...result,
     data: {
-      error: textPage(message, 0, 4_000, 8_000),
+      error: textPage(failureMessage(data), 0, 4_000, 8_000),
       ...Object.fromEntries(FAILURE_FIELDS.filter(key => data[key] !== undefined && sizeOf(data[key]) <= 1_000).map(key => [key, data[key]])),
       size_note: `The full error is ${size} characters. This is the start of its message, with its codes and request id.`,
     },
@@ -279,6 +285,7 @@ function readField(field: string, value: unknown, offset: number, limit: number)
   const entries: Array<[string, unknown]> = Object.entries(value);
   const page: Array<[string, unknown]> = [];
   const omitted: Record<string, number> = {};
+  let unnamed = 0;
   let used = 0;
   let end = offset;
   for (; end < entries.length && end - offset < limit; end += 1) {
@@ -288,8 +295,12 @@ function readField(field: string, value: unknown, offset: number, limit: number)
     // One entry larger than a whole answer is named, so it can be read on its own.
     const tooLarge = whole > budget;
     const pointer = `${field}/${pointerSegment(key)}`;
+    if (tooLarge && pointer.length > MAX_POINTER_CHARS) {
+      unnamed += 1;
+      continue;
+    }
     const cost = tooLarge ? sizeOf(pointer) + 12 : whole;
-    if (end > offset && used + cost > budget) break;
+    if (used > 0 && used + cost > budget) break;
     used += cost;
     if (tooLarge) omitted[pointer] = size;
     else page.push([key, entry]);
@@ -304,6 +315,7 @@ function readField(field: string, value: unknown, offset: number, limit: number)
     next_offset: end < entries.length ? end : null,
     value: isList ? page.map(([, entry]) => entry) : Object.fromEntries(page),
     ...(Object.keys(omitted).length > 0 ? { omitted_fields: omitted } : {}),
+    ...(unnamed > 0 ? { size_note: `${unnamed} of the entries here cannot be read: each is too large for one answer and its name is too long for field.` } : {}),
   };
 }
 
