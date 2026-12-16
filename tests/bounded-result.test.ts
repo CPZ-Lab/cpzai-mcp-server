@@ -505,7 +505,8 @@ describe('answers an MCP client can read', () => {
       platform(book);
       const pages = await readOn({ symbols: ['SPY', 'XYZ'], timeframe: '1Min', limit: 400, ...window });
       const seen = times(pages, 'SPY').map(t => Date.parse(t)).sort((a, b) => a - b);
-      expect(seen.length).toBeGreaterThan(300);
+      expect(seen.length).toBeGreaterThanOrEqual(400);
+      expect(times(pages, 'XYZ').length).toBe(216);
       expect(new Set(seen).size).toBe(seen.length);
       expect(seen.at(-1)! - seen[0]).toBe((seen.length - 1) * 60_000);
     });
