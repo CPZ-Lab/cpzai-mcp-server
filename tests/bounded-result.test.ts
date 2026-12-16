@@ -152,7 +152,7 @@ describe('answers an MCP client can read', () => {
     while (offset !== null) {
       upstream({ data: record });
       const { body, text } = await call('get_backtest_result', { id: uuid(1), field: '/code', field_offset: offset });
-      expect(text.length).toBeLessThanOrEqual(MAX + 500);
+      expect(text.length).toBeLessThanOrEqual(MAX);
       expect(body.data).toMatchObject({ id: uuid(1), field: '/code', type: 'string', unit: 'characters', total: record.code.length });
       expect(body.data.value.isWellFormed()).toBe(true);
       code += body.data.value;
@@ -201,13 +201,71 @@ describe('answers an MCP client can read', () => {
   it.each([
     [{ field: '/nope' }, 'no field /nope'],
     [{ field: '/constructor' }, 'no field /constructor'],
-    [{ field_offset: 5 }, 'pass field as well'],
     [{ field: '/code', field_offset: 10_000_000 }, 'past the end'],
   ])('refuses %j with a message that says what to change', async (args, message) => {
     upstream({ data: run(1) });
     const { result, text } = await call('get_backtest_result', { id: uuid(1), ...args });
     expect(result.isError).toBe(true);
     expect(text).toContain(message);
+  });
+
+  it.each([{ field_offset: 5 }, { field_limit: 5 }])('refuses %j without a field before fetching anything', async (args) => {
+    const { result, text } = await call('get_backtest_result', { id: uuid(1), ...args });
+    expect(result.isError).toBe(true);
+    expect(text).toContain('pass field as well');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('stays within the limit when the protected metrics themselves are huge', async () => {
+    const results = { sharpeRatio: 0.3, maxDrawdown: -14.45, notes: 'n'.repeat(300_000) };
+    upstream({ data: [{ id: uuid(1), result: { results } }, run(2)], count: 2 });
+    const { body, text } = await call('get_backtest_results');
+    expect(text.length).toBeLessThanOrEqual(MAX);
+    expect(body.data).toHaveLength(2);
+    expect(body.data[0].result.results).toEqual({ sharpeRatio: 0.3, maxDrawdown: -14.45 });
+    expect(body.data[0].omitted_fields).toEqual({ '/result/results/notes': 300_002 });
+  });
+
+  it('refuses a record of nothing but small fields that cannot fit, and says what to do', async () => {
+    const tiny = { id: uuid(1), ...Object.fromEntries(Array.from({ length: 2_000 }, (_, i) => [`f${i}`, 'v'.repeat(60)])) };
+    for (const [name, args, data] of [['list_strategies', {}, [tiny]], ['get_strategy', { id: uuid(1) }, tiny]] as const) {
+      upstream({ data });
+      const { result, body, text } = await call(name, args);
+      expect(result.isError).toBe(true);
+      expect(text.length).toBeLessThan(1_000);
+      expect(body.code).toBe('answer_too_large');
+      expect(body.error).toContain('field');
+    }
+  });
+
+  it('reports the size field returns when an object goes after part of it went', async () => {
+    const config = { snapshot: 'c'.repeat(80_000), ...Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`part_${i}`, 'p'.repeat(1_800)])) };
+    upstream({ data: { id: uuid(1), title: 'T', config } });
+    const { body } = await call('get_strategy', { id: uuid(1) });
+    expect(body.data).toEqual({ id: uuid(1), title: 'T', omitted_fields: { '/config': JSON.stringify(config).length } });
+  });
+
+  it('reads a large field of one order', async () => {
+    const provenance = { source: 'sdk', log: 'l'.repeat(90_000) };
+    const order = { id: uuid(1), status: 'filled', filled_quantity: 3, average_fill_price: 74.09, provenance };
+    upstream({ data: order });
+    const summary = await call('get_order', { id: uuid(1) });
+    expect(summary.text.length).toBeLessThanOrEqual(MAX);
+    expect(summary.body.data).toMatchObject({ status: 'filled', filled_quantity: 3, average_fill_price: 74.09, provenance: { source: 'sdk' } });
+    upstream({ data: order });
+    const log = await call('get_order', { id: uuid(1), field: '/provenance/log', field_offset: 80_000 });
+    expect(log.body.data).toMatchObject({ returned: 10_000, total: 90_000, next_offset: null });
+  });
+
+  it('never splits a character, whatever the limit or offset', async () => {
+    const record = { id: uuid(1), note: 'a😀b' };
+    upstream({ data: record });
+    const one = await call('get_strategy', { id: uuid(1), field: '/note', field_offset: 1, field_limit: 1 });
+    expect(one.body.data).toMatchObject({ value: '😀', returned: 2, next_offset: 3 });
+    upstream({ data: record });
+    const inside = await call('get_strategy', { id: uuid(1), field: '/note', field_offset: 2 });
+    expect(inside.result.isError).toBe(true);
+    expect(inside.text).toContain('use 1 or 3');
   });
 
   it('still reports an upstream failure as an error', async () => {

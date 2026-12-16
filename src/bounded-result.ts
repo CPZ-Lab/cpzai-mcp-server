@@ -19,6 +19,9 @@ import { formatResult, invalidArguments } from './tool-result.js';
 /** About 20,000 tokens of JSON, inside both clients' limits. */
 export const MAX_ANSWER_CHARS = 60_000;
 
+/** The value of one field page, leaving room for its pointer, id and counts. */
+const FIELD_PAGE_CHARS = MAX_ANSWER_CHARS - 2_500;
+
 /** A list row may keep at least this much, even when that means fewer rows. */
 const MIN_ROW_CHARS = 1_200;
 /** Identifiers, dates, statuses and single metrics are never left out. */
@@ -29,7 +32,10 @@ type UpstreamResult = Pick<ApiResult, 'ok' | 'status' | 'data'>;
 
 interface Measured {
   value: unknown;
+  /** What is left of it, in characters of JSON. */
   size: number;
+  /** What it was before anything inside it was left out. */
+  fullSize: number;
   /** Set for plain objects only. */
   children?: Map<string, Measured>;
 }
@@ -44,15 +50,18 @@ const toPointer = (path: string[]) => path.map(key => `/${pointerSegment(key)}`)
 
 /** Sizes for every object in the tree in one pass, so shortening never re-serialises. */
 function measure(value: unknown): Measured {
-  if (!isObject(value)) return { value, size: sizeOf(value) };
+  if (!isObject(value)) {
+    const size = sizeOf(value);
+    return { value, size, fullSize: size };
+  }
   const children = new Map<string, Measured>();
   let size = 2;
   for (const [key, child] of Object.entries(value)) {
     const measured = measure(child);
+    size += measured.size + sizeOf(key) + (children.size > 0 ? 2 : 1);
     children.set(key, measured);
-    size += measured.size + sizeOf(key) + 2;
   }
-  return { value, size, children };
+  return { value, size, fullSize: size, children };
 }
 
 interface Candidate {
@@ -66,7 +75,7 @@ interface Candidate {
  * The next field to leave out: the largest one, or the largest inside it when a
  * single field makes up a quarter of it. So `result.trades` goes and the rest of
  * `result` stays, while a matrix of equal rows goes whole, as one line. `keep`
- * is a pointer that is never left out; an object holding it is always opened.
+ * is a pointer to skip; an object holding it is always opened.
  */
 function nextToOmit(parent: Measured, keep: string | undefined, path: string[] = [], parents: Measured[] = []): Candidate | null {
   const bySize = [...parent.children!].sort(([, a], [, b]) => b.size - a.size);
@@ -90,31 +99,57 @@ function rebuild(node: Measured): unknown {
   return Object.fromEntries([...node.children].map(([key, child]) => [key, rebuild(child)]));
 }
 
-/** Leave out the largest fields until the record fits `budget`, or only small ones are left. */
-function shorten(record: JsonObject, budget: number, keep?: string): JsonObject {
+/**
+ * Leave out the largest fields until the record fits `budget`, or only small ones
+ * are left. `keep` outranks `budget` but not `limit`: past that, its own largest
+ * fields go too, so a long note inside the metrics leaves the metrics in place.
+ */
+function shorten(record: JsonObject, budget: number, limit: number, keep?: string): JsonObject {
   const root = measure(record);
-  const omitted: Record<string, number> = {};
+  const omitted = new Map<string, number>();
   let reportSize = 0;
+  const entrySize = (pointer: string, size: number) => sizeOf(pointer) + String(size).length + 2;
 
   while (root.size + reportSize > budget) {
-    const target = nextToOmit(root, keep);
+    const target = nextToOmit(root, keep)
+      ?? (keep !== undefined && root.size + reportSize > limit ? nextToOmit(root, undefined) : null);
     if (!target) break;
     const { path, parents, node } = target;
     const key = path[path.length - 1];
     parents[parents.length - 1].children!.delete(key);
     for (const parent of parents) parent.size -= node.size + sizeOf(key) + 2;
     const pointer = toPointer(path);
-    omitted[pointer] = node.size;
-    reportSize += sizeOf(pointer) + String(node.size).length + 2;
+    // A field left out whole replaces the parts of it that went before.
+    for (const [earlier, size] of omitted) {
+      if (!earlier.startsWith(`${pointer}/`)) continue;
+      omitted.delete(earlier);
+      reportSize -= entrySize(earlier, size);
+    }
+    omitted.set(pointer, node.fullSize);
+    reportSize += entrySize(pointer, node.fullSize);
   }
 
   const kept = rebuild(root) as JsonObject;
-  return Object.keys(omitted).length > 0 ? { ...kept, omitted_fields: omitted } : kept;
+  return omitted.size > 0 ? { ...kept, omitted_fields: Object.fromEntries(omitted) } : kept;
+}
+
+/** The last word on size: an answer still too large is refused with what to do, never sent. */
+function formatWithinLimit(result: UpstreamResult, data: JsonObject, advice: string) {
+  const size = sizeOf(data);
+  if (size <= MAX_ANSWER_CHARS) return formatResult({ ...result, data });
+  return formatResult({
+    ok: false,
+    status: 422,
+    data: {
+      error: `The request succeeded, but its answer is ${size} characters with the largest fields left out, and ${MAX_ANSWER_CHARS} is the most one answer can hold. ${advice}`,
+      code: 'answer_too_large',
+    },
+  });
 }
 
 /**
  * A page of records. `readWith` states how the fields left out can be read, and
- * `keep` is a JSON Pointer to the one field every row must still carry.
+ * `keep` is a JSON Pointer to the one field every row should still carry.
  * When even the shortened rows do not fit, the page ends early and says so.
  */
 export function formatPage(result: UpstreamResult, options: { offset?: number; readWith: string; keep?: string }) {
@@ -132,7 +167,7 @@ export function formatPage(result: UpstreamResult, options: { offset?: number; r
   const kept: unknown[] = [];
   let used = 0;
   for (const row of rows) {
-    const shortened = isObject(row) ? shorten(row, rowBudget, options.keep) : row;
+    const shortened = isObject(row) ? shorten(row, rowBudget, available, options.keep) : row;
     const size = sizeOf(shortened) + 1;
     if (kept.length > 0 && used + size > available) break;
     kept.push(shortened);
@@ -140,27 +175,33 @@ export function formatPage(result: UpstreamResult, options: { offset?: number; r
   }
 
   const endsEarly = kept.length < rows.length;
-  return formatResult({
-    ...result,
-    data: {
-      ...envelope,
-      data: kept,
-      count: endsEarly ? kept.length : envelope.count ?? kept.length,
-      ...(endsEarly ? { truncated: true, next_offset: (options.offset ?? 0) + kept.length } : {}),
-      size_note: note,
-    },
-  });
+  return formatWithinLimit(result, {
+    ...envelope,
+    data: kept,
+    count: endsEarly ? kept.length : envelope.count ?? kept.length,
+    ...(endsEarly ? { truncated: true, next_offset: (options.offset ?? 0) + kept.length } : {}),
+    size_note: note,
+  }, options.readWith);
 }
 
-/** The arguments that read one field of a record. Spread into a get tool's schema. */
-export const fieldArguments = {
-  field: z.string().max(1_000).regex(/^\//, 'Use a JSON Pointer such as /result/trades').optional()
-    .describe('JSON Pointer to one field, as named in omitted_fields (e.g. /result/trades). Returns that field instead of the record.'),
-  field_offset: z.number().int().min(0).optional()
-    .describe('Where to start in the field: characters for text, items for a list, keys for an object (default 0). next_offset gives the next start.'),
-  field_limit: z.number().int().min(1).optional()
-    .describe('Most characters, items or keys to return (default: as many as fit in one answer).'),
-};
+/**
+ * The input of a get tool: a record id, and the arguments that read one field of
+ * that record. Paging without a field is refused here, before anything is fetched.
+ */
+export function recordInput(idDescription: string) {
+  return z.object({
+    id: z.string().uuid().describe(idDescription),
+    field: z.string().max(1_000).regex(/^\//, 'Use a JSON Pointer such as /result/trades').optional()
+      .describe('JSON Pointer to one field, as named in omitted_fields (e.g. /result/trades). Returns that field instead of the record.'),
+    field_offset: z.number().int().min(0).optional()
+      .describe('Where to start in the field: characters for text, items for a list, keys for an object (default 0). next_offset gives the next start.'),
+    field_limit: z.number().int().min(1).optional()
+      .describe('Most characters, items or keys to return (default: as many as fit in one answer).'),
+  }).refine(
+    args => args.field !== undefined || (args.field_offset === undefined && args.field_limit === undefined),
+    { message: 'field_offset and field_limit page through one field: pass field as well', path: ['field'] },
+  );
+}
 
 interface FieldArguments {
   field?: string;
@@ -184,14 +225,22 @@ function resolvePointer(root: unknown, pointer: string): { found: boolean; value
   return { found: true, value };
 }
 
-/** As much text as fits once escaped, never ending between two halves of a character. */
+/** True when `index` falls between the two halves of one character. */
+function splitsCharacter(text: string, index: number): boolean {
+  if (index <= 0 || index >= text.length) return false;
+  const before = text.charCodeAt(index - 1);
+  const after = text.charCodeAt(index);
+  return before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff;
+}
+
+/** As much text as fits once escaped. A character is never split, so a limit of 1 can return 2 units. */
 function textPage(text: string, offset: number, limit: number): string {
-  let length = Math.min(limit, MAX_ANSWER_CHARS, text.length - offset);
+  let length = Math.min(limit, FIELD_PAGE_CHARS, text.length - offset);
   for (;;) {
-    const last = text.charCodeAt(offset + length - 1);
-    if (length > 1 && offset + length < text.length && last >= 0xd800 && last <= 0xdbff) length -= 1;
-    const page = text.slice(offset, offset + length);
-    if (sizeOf(page) <= MAX_ANSWER_CHARS || length <= 1) return page;
+    let end = offset + length;
+    if (splitsCharacter(text, end)) end += end - 1 > offset ? -1 : 1;
+    const page = text.slice(offset, end);
+    if (sizeOf(page) <= FIELD_PAGE_CHARS || length <= 1) return page;
     length = Math.floor(length * 0.8);
   }
 }
@@ -219,10 +268,10 @@ function readField(field: string, value: unknown, offset: number, limit: number)
     const [key, entry] = entries[end];
     const size = sizeOf(entry);
     // One entry larger than a whole answer is named, so it can be read on its own.
-    const tooLarge = size > MAX_ANSWER_CHARS;
+    const tooLarge = size > FIELD_PAGE_CHARS;
     const pointer = `${field}/${pointerSegment(key)}`;
     const cost = tooLarge ? sizeOf(pointer) + 12 : size + (isList ? 1 : sizeOf(key) + 2);
-    if (end > offset && used + cost > MAX_ANSWER_CHARS) break;
+    if (end > offset && used + cost > FIELD_PAGE_CHARS) break;
     used += cost;
     if (tooLarge) omitted[pointer] = size;
     else page.push([key, entry]);
@@ -246,9 +295,6 @@ function readField(field: string, value: unknown, offset: number, limit: number)
  */
 export function formatRecord(result: UpstreamResult, options: { readWith: string } & FieldArguments) {
   const { field, field_offset: offset = 0, field_limit: limit = Number.MAX_SAFE_INTEGER } = options;
-  if (field === undefined && (options.field_offset !== undefined || options.field_limit !== undefined)) {
-    return invalidArguments('field_offset and field_limit page through one field: pass field as well');
-  }
   const envelope = result.data;
   if (!result.ok || !isObject(envelope) || !isObject(envelope.data)) return formatResult(result);
   const record = envelope.data;
@@ -257,6 +303,9 @@ export function formatRecord(result: UpstreamResult, options: { readWith: string
     const { found, value } = resolvePointer(record, field);
     if (!found) {
       return invalidArguments(`This record has no field ${field}. Its top-level fields are: ${Object.keys(record).map(key => toPointer([key])).join(', ')}`);
+    }
+    if (typeof value === 'string' && splitsCharacter(value, offset)) {
+      return invalidArguments(`field_offset ${offset} is in the middle of a character: use ${offset - 1} or ${offset + 1}`);
     }
     const page = readField(field, value, offset, limit);
     if (typeof page.total === 'number' && offset > 0 && offset >= page.total) {
@@ -270,5 +319,5 @@ export function formatRecord(result: UpstreamResult, options: { readWith: string
   const note = `The full record is ${fullSize} characters, so the largest fields are left out. `
     + `omitted_fields names each one with its size in characters. ${options.readWith}`;
   const budget = MAX_ANSWER_CHARS - sizeOf({ ...envelope, data: {} }) - sizeOf(note) - 100;
-  return formatResult({ ...result, data: { ...envelope, data: shorten(record, budget), size_note: note } });
+  return formatWithinLimit(result, { ...envelope, data: shorten(record, budget, budget), size_note: note }, options.readWith);
 }
