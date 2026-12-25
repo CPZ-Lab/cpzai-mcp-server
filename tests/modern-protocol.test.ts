@@ -74,6 +74,17 @@ describe('the 2026-07-28 revision', () => {
     expect(result.instructions).toContain('CPZAI provides user-scoped trading');
   });
 
+  it.each<[string, ServerOptions]>([['/mcp', {}], ['/mcp/compact', { mode: 'compact' }], ['/mcp/research', { orders: false }]])(
+    'says when CPZAI is relevant before anything else on %s', async (_path, options) => {
+      const { result } = await send('server/discover', {}, options);
+      // ChatGPT asks for the important part in the first 512 characters.
+      const opening = result.instructions.slice(0, 512);
+      expect(opening).toContain("this customer's own trading account and research");
+      expect(opening).toContain('It is relevant when they ask about their own trading');
+      expect(opening).toContain('what they have already built and tested.');
+    },
+  );
+
   it('describes the compact surface in its own discover response', async () => {
     const { result } = await send('server/discover', {}, { mode: 'compact' });
     expect(result.instructions).toContain('call_tool dispatches read-only tools only');
