@@ -226,6 +226,10 @@ export function renderConsentPage(params: {
         <div class="scope-label">Simons</div>
         <div class="scope-detail">Ask Simons questions and let it work on your behalf using the access above</div>
       </div>
+      <div class="scope">
+        <div class="scope-label">Trading brief</div>
+        <div class="scope-detail">Only if you switch it on: your goal, limits, what you never trade, and the reasons for your strategies</div>
+      </div>
     </div>
     <div class="note">
       Signing in issues a dedicated, revocable credential managed for you, with no keys to copy.

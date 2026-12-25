@@ -24,7 +24,7 @@ The copy and facts for a CPZAI listing in Anthropic's Connectors Directory, in t
   >
   > You sign in with your CPZAI account. No API key is shown or pasted. Each approval of a connection sends a security notice to your account email, and you can revoke a connection at any time under Settings, API Keys.
   >
-  > Every tool states whether it only reads or can change something, so Claude can ask before it acts. The connection lists only the tools its permissions allow. Results are your own account data, returned as structured records with the provider's timestamps and currency units, and a failed or missing value is reported as such, never replaced with a zero.
+  > Every tool states whether it only reads or can change something, so Claude can ask before it acts. The connection lists only the tools its permissions allow. Results are your own account data, returned as structured records with the provider's timestamps and currency units, and a failed or missing value is reported as such, never replaced with a zero. If you switch it on for this connection, Claude can also read your trading brief, a short note you write in CPZAI about your goals and limits.
 
 - **Categories:** finance first, then data and analytics, from whatever the portal offers (one to five).
 - **Documentation URL:** `https://mcp.cpz-lab.com/docs`
@@ -61,7 +61,8 @@ Example prompts:
 ## Data handling
 
 - The server calls CPZAI's own first-party REST API and nothing else on the user's behalf.
-- No personal health data. No sponsored content. No AI media generation.
+- One answer holds text the customer typed freely: the trading brief, and only after they switched it on for the connection. We ask customers to leave out health, beliefs and family, and refuse the lines we recognise as such. No tool asks for personal health data.
+- No sponsored content. No AI media generation.
 - It reads nothing from the conversation beyond the arguments of the tool being called.
 
 ## Tools
@@ -82,5 +83,5 @@ There is no application for the Verified label. Anthropic picks listings it find
 - [x] Privacy policy reviewed and corrected (token handling and revocation), live 2026-12-01.
 - [ ] Version 1.6.0 or later is live (`/health`): before it, the strategy, backtest and risk lists returned more than Claude can read at their default page size.
 - [ ] Every tool exercised once as a connector in Claude, the write tools on the test account.
-- [ ] A test account with sample data on a paper broker account: strategies, a saved backtest, positions, orders, a risk snapshot, an overlay, a data file and middle-office records. Its credentials go to the reviewer by email, never into the portal.
+- [ ] A test account with sample data on a paper broker account: strategies, a saved backtest, positions, orders, a risk snapshot, an overlay, a data file, middle-office records and a made-up trading brief that is switched on for the connection. Its credentials go to the reviewer by email, never into the portal.
 - [ ] Health in the portal reads Healthy (request errors at or below 2% of tool calls over 30 days).
