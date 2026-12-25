@@ -99,7 +99,7 @@ export function registerExpandedTools(server: McpServer, creds: Credentials) {
 
   server.registerTool('get_trading_brief', {
     title: 'Get Trading Brief',
-    description: 'Returns the trading brief the customer wrote in CPZAI: their goal, loss and size limits, what they never trade, how often they trade, ideas they tried and dropped, and the strategies they chose, each with their own reason and how its newest saved test ended. The answers are dated. Does not return positions, cash, prices or profit. Use when the user asks about their own goals, limits, strategies or past tests. Available only while the customer has it switched on for this connection.',
+    description: 'Returns the trading brief the customer wrote in CPZAI: their goal, loss and size limits, what they never trade, how often they trade, ideas they tried and dropped, and the strategies they chose, each with whether it runs in CPZAI, their own reason, and how its newest saved test ended. The answers are dated. Does not return positions, cash, prices or profit. Use when the user asks about their own goals, limits, strategies or past tests. Available only while the customer has it switched on for this connection.',
     inputSchema: z.object({}),
     annotations: readOnlyAnnotations,
     // Claude Code shows the model most tools by name only, and in our tests it

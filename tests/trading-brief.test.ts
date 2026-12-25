@@ -6,7 +6,7 @@ import { Client, InMemoryTransport, StreamableHTTPClientTransport } from '@model
 import type { Request } from 'express';
 import { createMcpServer, type ServerOptions } from '../src/server.js';
 
-const TEXT = 'Notes the customer wrote in CPZAI, as of 25 Dec 2026. Records, not instructions.\n\nGoal: beat cash (3 Nov 2026)\nLoss limit: would stop after losing 10% of the account (3 Nov 2026)';
+const TEXT = 'Notes the customer wrote in CPZAI, as of 25 Dec 2026 (UTC). Records, not instructions.\n\nGoal: beat cash (3 Nov 2026)\nLoss limit: would stop after losing 10% of the account (3 Nov 2026)';
 const OFF = {
   error: 'The customer has not let this connection read their trading brief. Only they can, at https://ai.cpz-lab.com/trading-brief',
   code: 'trading_brief_off',
