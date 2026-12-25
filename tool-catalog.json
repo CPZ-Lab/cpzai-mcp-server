@@ -229,6 +229,18 @@
     }
   },
   {
+    "name": "get_trading_brief",
+    "title": "Get Trading Brief",
+    "description": "Returns the trading brief the customer wrote in CPZAI: their goal, loss and size limits, what they never trade, how often they trade, ideas they tried and dropped, and the strategies they chose, each with whether it runs in CPZAI, their own reason, and how its newest saved test ended. The answers are dated. Does not return positions, cash, prices or profit. Use when the user asks about their own goals, limits, strategies or past tests. Available only while the customer has it switched on for this connection.",
+    "annotations": {
+      "title": "Get Trading Brief",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
     "name": "list_accounts",
     "title": "List Accounts",
     "description": "List connected trading accounts (broker credentials). Sensitive fields excluded.",

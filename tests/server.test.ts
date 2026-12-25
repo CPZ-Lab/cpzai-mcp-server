@@ -27,12 +27,12 @@ describe('CPZAI MCP protocol', () => {
   });
 
   it('negotiates tools, resources, prompts and workflow instructions without an upstream request', async () => {
-    expect(client.getServerVersion()?.version).toBe('1.6.2');
+    expect(client.getServerVersion()?.version).toBe('1.7.0');
     expect(client.getInstructions()).toContain('unknown outcome');
     expect(client.getServerCapabilities()).toMatchObject({ tools: {}, resources: {}, prompts: {} });
     const { tools } = await client.listTools();
-    expect(tools).toHaveLength(39);
-    expect(new Set(tools.map(tool => tool.name)).size).toBe(39);
+    expect(tools).toHaveLength(40);
+    expect(new Set(tools.map(tool => tool.name)).size).toBe(40);
     expect((await client.listResources()).resources.map(resource => resource.uri)).toEqual([
       'cpzai://guides/tool-usage', 'cpzai://guides/permissions', 'cpzai://guides/discovery',
     ]);

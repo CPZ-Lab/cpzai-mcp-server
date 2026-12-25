@@ -60,6 +60,7 @@ export const OUTPUT_SCHEMAS: Record<string, z.ZodTypeAny> = {
   get_order: recordEnvelope,
   get_risk_snapshot: recordEnvelope,
   get_profile: recordEnvelope,
+  get_trading_brief: recordEnvelope,
   // The gateway's exposure document, wrapped by this server as {data} with the
   // completeness verdict alongside it.
   get_overlay_exposure: recordEnvelope,

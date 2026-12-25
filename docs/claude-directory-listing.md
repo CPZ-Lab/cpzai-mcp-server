@@ -66,7 +66,7 @@ Example prompts:
 
 ## Tools
 
-37 tools on `/mcp/research`, each with a title, a name of at most 64 characters and explicit `readOnlyHint` and `destructiveHint`. 27 only read; 10 can change something. Reads and writes are separate tools: there is no generic request tool. Tool descriptions state facts and carry no instructions to the model; workflow guidance lives in the server's usage guide resource. The full table is on the documentation page and in `tool-catalog.json`.
+38 tools on `/mcp/research`, each with a title, a name of at most 64 characters and explicit `readOnlyHint` and `destructiveHint`. 28 only read; 10 can change something. One of the reads, `get_trading_brief`, is listed only for a connection the customer has switched it on for. Reads and writes are separate tools: there is no generic request tool. Tool descriptions state facts and carry no instructions to the model; workflow guidance lives in the server's usage guide resource. The full table is on the documentation page and in `tool-catalog.json`.
 
 Tools that can send an order to a broker: none on `/mcp/research`. `place_order` and `execute_strategy` exist only on `/mcp` and `/mcp/compact`, where both are marked destructive and never read-only.
 
