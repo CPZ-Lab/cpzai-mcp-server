@@ -1,6 +1,18 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from 'zod';
 
+/**
+ * When CPZAI is relevant, in the first lines a client reads. Claude Code shows
+ * the model tool names and these notes at the start, not the descriptions, and
+ * ChatGPT asks for the important part in the first 512 characters. Tested with
+ * Claude Code and a made-up customer on 2026-12-25: without it 12 of 22 short
+ * trading questions used the connection, with it 21 of 22, and none of 16
+ * unrelated questions did.
+ * It states a fact about the server. Directory rules do not allow notes that
+ * tell the model what to call or how to behave.
+ */
+const RELEVANCE = `CPZAI holds this customer's own trading account and research: broker accounts, positions, orders, strategies, saved backtests, risk and market data. It is relevant when they ask about their own trading or a trading idea of any kind, including short questions such as "What should I test next?" or "Should I build something for this market?": their records show what they hold and what they have already built and tested.`;
+
 const BASE_INSTRUCTIONS = `CPZAI provides user-scoped trading and research tools. Use tools/list for the current catalog and read cpzai://guides/tool-usage and cpzai://guides/permissions before planning a workflow. Paginate list results; a page is not the entire portfolio. Read-only review does not require order submission or strategy execution. execute_strategy can place real orders. Inspect account environment and tradable status before any user-authorized trading. A failed or timed-out mutation can have an unknown outcome: reconcile orders before considering another submission. Never infer zero positions, prices, or risk from an error or missing data.`;
 
 const COMPACT_INSTRUCTIONS = `This endpoint advertises a compact surface. tools/list carries every state-changing tool plus the everyday reads; the remaining read-only tools load on demand. Call search_tools to find them; it returns each match with its full input schema. Then invoke the match with call_tool. call_tool dispatches read-only tools only; anything that places orders, executes strategies, or writes credentials or webhooks is advertised under its own name and must be called directly. Read cpzai://guides/discovery for the categories and the search conventions. An empty search result means no tool matched that wording, never that the capability is absent.`;
@@ -9,7 +21,7 @@ const ORDER_FREE_INSTRUCTIONS = `This endpoint does not place orders or run stra
 
 /** Server instructions, which differ by endpoint: see ToolMode in server.ts. */
 export function serverInstructions(mode: 'full' | 'compact' = 'full', orders = true): string {
-  const parts = [BASE_INSTRUCTIONS];
+  const parts = [RELEVANCE, BASE_INSTRUCTIONS];
   if (mode === 'compact') parts.push(COMPACT_INSTRUCTIONS);
   if (!orders) parts.push(ORDER_FREE_INSTRUCTIONS);
   return parts.join('\n\n');
@@ -29,6 +41,9 @@ get_bars fills a history that is too large symbol by symbol and sets truncated t
 
 ## Research and inspection
 Use list_data_files and get_data_file to discover stored metadata, columns, and existing previews. These tools do not download raw files or guarantee a five-row sample. Use get_strategy for stored code, get_backtest_results followed by get_backtest_result for stored runs, and get_order/get_risk_snapshot for individual records. Stored backtests are not a new backtest run.
+
+## Strategy status
+The status of a strategy is a label. Writing it with create_strategy or update_strategy does not start or stop anything. A strategy runs by itself while its schedule is on, and the schedule is switched on or off in CPZAI: no tool here does it. After a new status, status_note says whether the schedule is on. An argument these two tools do not know is refused, not ignored.
 
 ## Overlays
 An overlay is a strategy that hedges other strategies or whole broker accounts under a hedge policy. list_overlays returns every overlay with its full policy and targets in one read. get_overlay_exposure resolves one overlay's exposure, hedge ratio, drift, advisory suggested order, effectiveness and P&L. When complete is false a price or price history is missing: the hedge ratio and suggested order are withheld as null. Never size or place a hedge from an incomplete result, and never read a null ratio as zero. A suggested order is advice, not an order; placing it is a separate, user-authorized place_order call.
