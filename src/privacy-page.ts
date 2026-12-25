@@ -27,16 +27,16 @@ export function renderPrivacyPolicy(): string {
 <body>
 <div class="container">
   <h1>CPZAI MCP Connector: Privacy Policy</h1>
-  <p class="updated">Last updated: December 1, 2026</p>
+  <p class="updated">Last updated: December 25, 2026</p>
 
   <h2>1. Who we are</h2>
   <p>CPZ Capital Ltd ("CPZ Lab", "we", "us") operates CPZAI at <a href="https://ai.cpz-lab.com">ai.cpz-lab.com</a> and the CPZAI MCP connector at <a href="https://mcp.cpz-lab.com">mcp.cpz-lab.com</a>.</p>
 
   <h2>2. What data we collect</h2>
-  <p>When you connect Claude to CPZAI via this MCP connector, we process:</p>
+  <p>When you connect an AI app such as Claude or ChatGPT to CPZAI through this connector, we process:</p>
   <ul>
-    <li><strong>Authentication credentials</strong>: when you sign in, CPZAI issues a dedicated API key for the connection. The connector seals it, encrypted, inside the access and refresh tokens it gives your client, and does not keep a copy of those tokens. We never see or store your Claude credentials.</li>
-    <li><strong>Tool call data</strong>: The parameters you send to CPZAI tools (strategy queries, order details, market data requests) and the responses returned. These are processed in real time and not retained beyond standard server logs.</li>
+    <li><strong>Authentication credentials</strong>: when you sign in, CPZAI issues a dedicated API key for the connection. The connector seals it, encrypted, inside the access and refresh tokens it gives your client, and does not keep a copy of those tokens. We never see or store the sign-in details of your AI app.</li>
+    <li><strong>Tool call data</strong>: The parameters you send to CPZAI tools (strategy queries, order details, market data requests) and the responses returned. These are processed in real time and not retained beyond standard server logs. If you switched your trading brief on for the app, the responses include it: your goal, your limits, what you never trade, and the reasons for your strategies.</li>
     <li><strong>Server logs</strong>: IP address, timestamp, and request metadata for security and debugging. Retained for 30 days.</li>
   </ul>
 
@@ -53,20 +53,22 @@ export function renderPrivacyPolicy(): string {
   <ul>
     <li><strong>Broker partners</strong>: When you place trades, order data is forwarded to your connected broker (e.g. Alpaca, IBKR). This is necessary to execute your instructions.</li>
     <li><strong>Infrastructure providers</strong>: AWS (hosting), Sentry (error monitoring). These providers process data under contract and are bound by confidentiality obligations.</li>
+    <li><strong>The AI app you connect</strong>: every answer our tools give goes to the company that runs the app, for example Anthropic or OpenAI. That company does not work for us. It gets the answer under your agreement with it, and depending on your plan and settings there it may store it, remember it or use it to train its models.</li>
   </ul>
 
   <h2>5. Data retention</h2>
   <ul>
     <li><strong>OAuth tokens</strong>: not stored by CPZAI. They are encrypted, held by your client, and expire after 12 hours (access tokens) or 30 days (refresh tokens).</li>
     <li><strong>Server logs</strong>: 30 days.</li>
-    <li><strong>Account data</strong>: retained in CPZAI per your account agreement. Deleting your CPZAI account removes all associated data.</li>
+    <li><strong>Trading brief</strong>: until you delete it or your CPZAI account.</li>
+    <li><strong>Account data</strong>: retained in CPZAI per your account agreement. Deleting your CPZAI account deletes the data we hold, except records we have to keep by law. It does not delete copies the company behind your AI app already has.</li>
   </ul>
 
   <h2>6. Security</h2>
   <p>All connections use TLS 1.2+. The connector runs behind a web application firewall with DDoS protection. API credentials are transmitted in HTTP headers and never logged.</p>
 
   <h2>7. Your rights</h2>
-  <p>You can end the connection at any time: disconnect CPZAI in Claude, or revoke that app's <code>Claude MCP (OAuth)</code> entry under Settings, API Keys in CPZAI, which stops every token issued for it at once. You may request data export or deletion by emailing us.</p>
+  <p>You can end the connection at any time: disconnect CPZAI in your AI app, or revoke that app's <code>Claude MCP (OAuth)</code> entry under Settings, API Keys in CPZAI, which stops every token issued for it at once. You can switch your trading brief off for one app at <a href="https://ai.cpz-lab.com/trading-brief">ai.cpz-lab.com/trading-brief</a>, which stops new reads. You may request data export or deletion by emailing us.</p>
 
   <h2>8. Contact</h2>
   <p>For privacy questions or data requests, contact us at <a href="mailto:privacy@cpz-lab.com">privacy@cpz-lab.com</a>.</p>
