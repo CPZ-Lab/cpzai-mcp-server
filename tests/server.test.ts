@@ -81,10 +81,37 @@ describe('CPZAI MCP protocol', () => {
     ['create_webhook', { url: 'http://example.com', events: ['order.filled'] }],
     ['create_webhook', { url: 'https://example.com', events: [] }],
     ['update_strategy', { id: ID }],
+    // Dropping what it does not know would answer "saved" while the schedule stays on.
+    ['update_strategy', { id: ID, status: 'paused', scheduler: { enabled: false } }],
+    ['create_strategy', { title: 'Gap', scheduler: { enabled: true } }],
   ])('rejects invalid %s arguments before any API request', async (name, args) => {
     const result = await client.callTool({ name: name as string, arguments: args as Record<string, unknown> });
     expect(result.isError).toBe(true);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  const LABEL = 'The status is a label. Writing it did not start or stop the strategy.';
+  it.each([
+    ['is on', { scheduler: { enabled: true } }, `${LABEL} Its schedule is on and stays on. It is switched off in CPZAI, in the Scheduler tab of the strategy, not from here.`],
+    ['is off', { scheduler: { enabled: false } }, `${LABEL} Its schedule is off.`],
+    ['was never set', { scheduler: null }, `${LABEL} Its schedule is off.`],
+    ['is not in the answer', {}, LABEL],
+  ])('says what a new status did not do when the schedule %s', async (_what, row, note) => {
+    for (const [name, args, status] of [['update_strategy', { id: ID, status: 'paused' }, 200], ['create_strategy', { title: 'Gap', status: 'paused' }, 201]] as const) {
+      fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ data: { id: ID, status: 'paused', ...row } }), { status }));
+      const result = await client.callTool({ name, arguments: args });
+      expect(result.structuredContent).toEqual({ data: { id: ID, status: 'paused', ...row }, status_note: note });
+    }
+  });
+
+  it('says nothing about the status when it was not written, or not saved', async () => {
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ data: { id: ID, title: 'Gap 2', scheduler: { enabled: true } } }), { status: 200 }));
+    const renamed = await client.callTool({ name: 'update_strategy', arguments: { id: ID, title: 'Gap 2' } });
+    expect(renamed.structuredContent).not.toHaveProperty('status_note');
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ error: 'Strategy not found' }), { status: 404 }));
+    const refused = await client.callTool({ name: 'update_strategy', arguments: { id: ID, status: 'paused' } });
+    expect(refused.isError).toBe(true);
+    expect(refused.structuredContent).not.toHaveProperty('status_note');
   });
 
   const order = { account_id: 'paper-account', broker_credential_id: ID, symbol: 'aapl', side: 'buy', quantity: 1 };
