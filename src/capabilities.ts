@@ -42,6 +42,9 @@ get_bars fills a history that is too large symbol by symbol and sets truncated t
 ## Research and inspection
 Use list_data_files and get_data_file to discover stored metadata, columns, and existing previews. These tools do not download raw files or guarantee a five-row sample. Use get_strategy for stored code, get_backtest_results followed by get_backtest_result for stored runs, and get_order/get_risk_snapshot for individual records. Stored backtests are not a new backtest run.
 
+## Strategy status
+The status of a strategy is a label. Writing it with create_strategy or update_strategy does not start or stop anything. A strategy runs by itself while its schedule is on, and the schedule is switched on or off in CPZAI: no tool here does it. After a new status, status_note says whether the schedule is on. An argument these two tools do not know is refused, not ignored.
+
 ## Overlays
 An overlay is a strategy that hedges other strategies or whole broker accounts under a hedge policy. list_overlays returns every overlay with its full policy and targets in one read. get_overlay_exposure resolves one overlay's exposure, hedge ratio, drift, advisory suggested order, effectiveness and P&L. When complete is false a price or price history is missing: the hedge ratio and suggested order are withheld as null. Never size or place a hedge from an incomplete result, and never read a null ratio as zero. A suggested order is advice, not an order; placing it is a separate, user-authorized place_order call.
 

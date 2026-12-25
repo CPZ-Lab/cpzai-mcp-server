@@ -55,7 +55,7 @@ Every tool states a `title`, `readOnlyHint` and `destructiveHint` explicitly, wi
 | Strategies | `list_strategies` | status, strategy_type, title |
 | Strategies | `get_strategy` | Read one strategy |
 | Strategies | `create_strategy` | Create a strategy |
-| Strategies | `update_strategy` | Update selected strategy fields |
+| Strategies | `update_strategy` | Update selected strategy fields. The status is a label and does not start or stop it |
 | Overlays | `list_overlays` | Overlay strategies with their full hedge policy and targets |
 | Overlays | `get_overlay_exposure` | One overlay's exposure, hedge drift, suggested order, effectiveness and P&L |
 | Overlays | `configure_overlay` | Set or remove an overlay's role, policy and targets atomically |
