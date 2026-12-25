@@ -97,6 +97,16 @@ export function registerExpandedTools(server: McpServer, creds: Credentials) {
   }, async ({ id, ...field }) =>
     readRecord(field, 'field returns any of them.', () => get('/risk-snapshots', id)));
 
+  server.registerTool('get_trading_brief', {
+    title: 'Get Trading Brief',
+    description: 'Returns the trading brief the customer wrote in CPZAI: their goal, loss and size limits, what they never trade, how often they trade, ideas they tried and dropped, and the strategies they chose, each with their own reason and how its newest saved test ended. The answers are dated. Does not return positions, cash, prices or profit. Use when the user asks about their own goals, limits, strategies or past tests. Available only while the customer has it switched on for this connection.',
+    inputSchema: z.object({}),
+    annotations: readOnlyAnnotations,
+    // Claude Code shows the model most tools by name only, and in our tests it
+    // then opened the brief for 0 of 11 trading questions, 33 of 33 with this.
+    _meta: { 'anthropic/alwaysLoad': true },
+  }, async () => formatResult(await callRestApi({ method: 'GET', path: '/trading-brief', ...creds })));
+
   server.registerTool('list_deals', {
     title: 'List OTC Deals',
     description: 'List middle-office OTC deal records in your personal or entity book. LIVE status includes DRAFT and CONFIRMED deals. Requires trading_credentials or orders scope.',

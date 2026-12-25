@@ -28,6 +28,7 @@ export interface CapturedToolConfig {
   inputSchema?: ZodType;
   outputSchema?: ZodType;
   annotations?: ToolAnnotations;
+  _meta?: Record<string, unknown>;
 }
 
 export type ToolHandler = (
@@ -168,6 +169,7 @@ const CATEGORY_BY_TOOL: Record<string, ToolCategory> = {
   list_journal_entries: 'middle-office',
   list_fund_periods: 'middle-office',
   get_profile: 'profile',
+  get_trading_brief: 'profile',
 };
 
 export function categoryOf(name: string): ToolCategory | undefined {

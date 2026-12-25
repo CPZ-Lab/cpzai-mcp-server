@@ -54,7 +54,7 @@ describe('the 2026-07-28 revision', () => {
     const { result, error } = await send('tools/list');
     expect(error).toBeUndefined();
     expect(result.resultType).toBe('complete');
-    expect(result.tools).toHaveLength(39);
+    expect(result.tools).toHaveLength(40);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -91,8 +91,9 @@ describe('the 2026-07-28 revision', () => {
     const list = await send('tools/list', {}, { mode: 'compact' });
     expect(list.result.tools.map((tool: { name: string }) => tool.name)).toContain('search_tools');
     // add_to_watchlist and remove_from_watchlist change state, so compact mode
-    // advertises them under their own names.
-    expect(list.result.tools).toHaveLength(18);
+    // advertises them under their own names. get_trading_brief is one of the
+    // everyday reads kept in view.
+    expect(list.result.tools).toHaveLength(19);
   });
 
   it('applies scope filtering on the modern path too', async () => {

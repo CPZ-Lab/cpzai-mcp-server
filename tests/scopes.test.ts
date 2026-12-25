@@ -68,8 +68,8 @@ describe('scope-aware discovery', () => {
   });
 
   it('advertises the full catalogue when scopes are unknown, which is not the same as none', async () => {
-    expect(await toolNames({ scopes: null })).toHaveLength(39);
-    expect(await toolNames({})).toHaveLength(39);
+    expect(await toolNames({ scopes: null })).toHaveLength(40);
+    expect(await toolNames({})).toHaveLength(40);
     // An identity-only credential holds no resource scope and gets only the
     // tools that need none.
     expect(await toolNames({ scopes: new Set<string>() })).toEqual(['get_profile']);
@@ -103,6 +103,8 @@ describe('scope-aware discovery', () => {
     // API answers 403 to an orders_paper key, which is the safe direction.
     const vocabulary = new Set([
       'strategies', 'data', 'orders', 'orders_paper', 'trading_credentials', 'data_connections', 'storage', 'simons',
+      // Not a scope of any key: /me adds it while the customer has the brief switched on.
+      'trading_brief',
     ]);
     for (const [tool, accepted] of Object.entries(TOOL_SCOPES)) {
       expect(accepted.length, tool).toBeGreaterThan(0);
