@@ -1,4 +1,5 @@
 import express from 'express';
+import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { createMcpHandler } from '@modelcontextprotocol/server';
 import { createResearchServer } from './research-server.js';
@@ -16,9 +17,27 @@ const validRedirect = (raw: unknown): raw is string => {
   } catch { return false; }
 };
 
-export function createResearchApp(base: string, login: string) {
+export function createResearchApp(base: string, login: string, handoffSecret: string) {
   const app = express();
   const resource = base + '/mcp';
+  if (handoffSecret.length < 32) throw new Error('Dedicated handoff secret required');
+  const hash = (ticket: string) => createHash('sha256').update(ticket).digest('hex');
+  function signHandoff(params: Record<string, unknown>) {
+    const payload = Buffer.from(JSON.stringify({ ...params, aud: resource, nonce: randomUUID(), exp: Date.now() + 5 * 60_000 })).toString('base64url');
+    return payload + '.' + createHmac('sha256', handoffSecret).update(payload).digest('base64url');
+  }
+  function checkHandoff(ticket: unknown, params: Record<string, unknown>): ticket is string {
+    if (typeof ticket !== 'string' || ticket.length > 8192) return false;
+    try {
+      const [payload, raw, extra] = ticket.split('.');
+      if (!payload || !raw || extra !== undefined) return false;
+      const expected = createHmac('sha256', handoffSecret).update(payload).digest();
+      const actual = Buffer.from(raw, 'base64url');
+      if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) return false;
+      const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+      return parsed.aud === resource && parsed.exp > Date.now() && Object.entries(params).every(([key, value]) => parsed[key] === value);
+    } catch { return false; }
+  }
   const metadata = base + '/.well-known/oauth-protected-resource';
   app.use(express.json({ limit: '128kb' }));
   app.use(express.urlencoded({ extended: false, limit: '16kb' }));
@@ -66,23 +85,26 @@ export function createResearchApp(base: string, login: string) {
     if (!params || req.query.response_type !== 'code') { res.status(400).json({ error: 'invalid_request' }); return; }
     const dest = new URL(login);
     for (const [key, value] of Object.entries(params)) dest.searchParams.set(key, value);
+    dest.searchParams.set('ticket', signHandoff(params));
     res.redirect(302, dest.toString());
   });
   async function verifiedAccount(apiKey: string, apiSecret: string) {
+    if (!/^research_key_[0-9a-f-]{36}$/i.test(apiKey) || !/^[0-9a-f]{64}$/.test(apiSecret)) return null;
     const result = await callRestApi({ method: 'GET', path: '/me', apiKey, apiSecret, timeoutMs: 3000, redirectPolicy: 'error' });
-    const identity = (result.data as { data?: { id?: unknown; scopes?: unknown } } | null)?.data;
+    const identity = (result.data as { data?: { id?: unknown; scopes?: unknown; audience?: unknown; handoff_hash?: unknown } } | null)?.data;
     const raw = identity?.scopes;
     const id = z.string().uuid().safeParse(identity?.id);
-    return result.ok && id.success && Array.isArray(raw) && raw.every(s => typeof s === 'string') ? { userId: id.data, scopes: new Set<string>(raw) } : null;
+    return result.ok && id.success && Array.isArray(raw) && raw.length === 1 && raw[0] === 'research_mcp_read' && identity?.audience === resource && typeof identity?.handoff_hash === 'string' && /^[0-9a-f]{64}$/.test(identity.handoff_hash) ? { userId: id.data, scopes: new Set<string>(raw), handoffHash: identity.handoff_hash } : null;
   }
   app.post('/oauth/authorize', async (req, res) => {
     const params = authParams(req.body);
-    const { api_key, api_secret } = req.body;
+    const { api_key, api_secret, ticket } = req.body;
     // The browser's form source must be the configured CPZAI login origin.
-    if (!params || req.get('origin') !== new URL(login).origin || typeof api_key !== 'string' || typeof api_secret !== 'string') {
+    if (!params || !checkHandoff(ticket, params) || req.get('origin') !== new URL(login).origin || typeof api_key !== 'string' || typeof api_secret !== 'string') {
       res.status(400).json({ error: 'invalid_request' }); return;
     }
-    if (!await verifiedAccount(api_key, api_secret)) { res.status(403).json({ error: 'access_denied' }); return; }
+    const account = await verifiedAccount(api_key, api_secret);
+    if (!account || account.handoffHash !== hash(ticket)) { res.status(403).json({ error: 'access_denied' }); return; }
     const url = new URL(params.redirect_uri);
     url.searchParams.set('code', createAuthCode(params.client_id, api_key, api_secret, params.redirect_uri, params.code_challenge, 'S256'));
     if (params.state) url.searchParams.set('state', params.state);
@@ -101,6 +123,10 @@ export function createResearchApp(base: string, login: string) {
       if (credentials && await verifiedAccount(credentials.apiKey, credentials.apiSecret)) token = refreshAccessToken(b.refresh_token, b.client_id);
     }
     if (!token) { res.status(400).json({ error: 'invalid_grant' }); return; }
+    const credentials = resolveAccessToken(token.access_token);
+    if (!credentials || !await verifiedAccount(credentials.apiKey, credentials.apiSecret)) {
+      res.status(400).json({ error: 'invalid_grant' }); return;
+    }
     res.json({ ...token, scope: 'read' });
   });
   app.post('/mcp', async (req, res, next) => {

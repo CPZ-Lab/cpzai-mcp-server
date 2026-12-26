@@ -4,7 +4,10 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { createResearchApp } from '../src/research-app.js';
 
 const BASE = 'https://research.example.test';
-const LOGIN = 'https://login.example.test/authorize';
+const LOGIN = 'https://login.example.test/research-mcp-authorize';
+const HANDOFF = 'synthetic-handoff-secret-with-32-characters';
+const API_KEY = 'research_key_aaaaaaaa-0000-4000-8000-000000000003';
+const SECRET = 'f'.repeat(64);
 const redirect = 'https://client.example.test/callback';
 const verifier = 'a'.repeat(43);
 const challenge = createHash('sha256').update(verifier).digest('base64url');
@@ -12,9 +15,10 @@ const challenge = createHash('sha256').update(verifier).digest('base64url');
 afterEach(() => vi.unstubAllGlobals());
 
 it('requires PKCE, read-only scope, matching resource/redirect and bearer, rejects other routes', async () => {
-  const fetchMock = vi.fn(async () => new Response(JSON.stringify({ data: { id: 'aaaaaaaa-0000-4000-8000-000000000001', scopes: ['strategies'] } }), { status: 200 }));
+  let handoffHash = '';
+  const fetchMock = vi.fn(async () => new Response(JSON.stringify({ data: { id: 'aaaaaaaa-0000-4000-8000-000000000001', scopes: ['research_mcp_read'], audience: BASE + '/mcp', handoff_hash: handoffHash } }), { status: 200 }));
   vi.stubGlobal('fetch', fetchMock);
-  const server = createResearchApp(BASE, LOGIN).listen(0, '127.0.0.1');
+  const server = createResearchApp(BASE, LOGIN, HANDOFF).listen(0, '127.0.0.1');
   await new Promise<void>(resolve => server.once('listening', resolve));
   const port = (server.address() as { port: number }).port;
   async function http(path: string, body?: unknown, headers: Record<string, string> = {}) {
@@ -34,11 +38,17 @@ it('requires PKCE, read-only scope, matching resource/redirect and bearer, rejec
     expect((await http('/oauth/register', { redirect_uris: ['javascript:alert(1)'] })).status).toBe(400);
     const params = { client_id: registration.body.client_id, redirect_uri: redirect, code_challenge: challenge, code_challenge_method: 'S256', state: 'state', resource: BASE + '/mcp', scope: 'read' };
     const authUrl = '/oauth/authorize?' + new URLSearchParams({ ...params, response_type: 'code' });
-    expect((await http(authUrl)).headers.location).toContain(LOGIN);
+    const redirectToLogin = await http(authUrl);
+    expect(redirectToLogin.headers.location).toContain(LOGIN);
+    const ticket = new URL(String(redirectToLogin.headers.location)).searchParams.get('ticket');
+    expect(ticket).toBeTruthy();
+    handoffHash = createHash('sha256').update(ticket!).digest('hex');
     expect((await http(authUrl.replace(challenge, ''))).status).toBe(400);
-    expect((await http('/oauth/authorize', { ...params, scope: 'trade', api_key: 'a', api_secret: 's' }, { origin: new URL(LOGIN).origin })).status).toBe(400);
-    expect((await http('/oauth/authorize', { ...params, redirect_uri: 'https://other.example.test/', api_key: 'a', api_secret: 's' }, { origin: new URL(LOGIN).origin })).status).toBe(400);
-    const consent = await http('/oauth/authorize', { ...params, api_key: 'a', api_secret: 's' }, { origin: new URL(LOGIN).origin });
+    expect((await http('/oauth/authorize', { ...params, scope: 'trade', ticket, api_key: API_KEY, api_secret: SECRET }, { origin: new URL(LOGIN).origin })).status).toBe(400);
+    expect((await http('/oauth/authorize', { ...params, redirect_uri: 'https://other.example.test/', ticket, api_key: API_KEY, api_secret: SECRET }, { origin: new URL(LOGIN).origin })).status).toBe(400);
+    expect((await http('/oauth/authorize', { ...params, ticket, api_key: 'cpz_key_broad', api_secret: SECRET }, { origin: new URL(LOGIN).origin })).status).toBe(403);
+    expect((await http('/oauth/authorize', { ...params, ticket: ticket + 'x', api_key: API_KEY, api_secret: SECRET }, { origin: new URL(LOGIN).origin })).status).toBe(400);
+    const consent = await http('/oauth/authorize', { ...params, ticket, api_key: API_KEY, api_secret: SECRET }, { origin: new URL(LOGIN).origin });
     expect(consent.status).toBe(302);
     const code = new URL(String(consent.headers.location)).searchParams.get('code');
     const grant = { grant_type: 'authorization_code', client_id: params.client_id, redirect_uri: redirect, code, code_verifier: verifier };

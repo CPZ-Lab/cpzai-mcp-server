@@ -18,7 +18,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe('isolated research surface', () => {
   it('exposes only the reviewed names and read annotations', async () => {
-    const { client, close } = await use(new Set(['strategies', 'trading_credentials', 'orders', 'data']));
+    const { client, close } = await use(new Set(['research_mcp_read']));
     try {
       const { tools } = await client.listTools();
       expect(tools.map(t => t.name).sort()).toEqual([...RESEARCH_TOOLS].sort());
@@ -29,7 +29,7 @@ describe('isolated research surface', () => {
   it('uses only account-bound GETs for each approved tool, and propagates upstream denial', async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ data: [], count: 0 }), { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
-    const { client, close } = await use(new Set(['strategies', 'trading_credentials']));
+    const { client, close } = await use(new Set(['research_mcp_read']));
     try {
       for (const name of RESEARCH_TOOLS) await client.callTool({ name, arguments: name.startsWith('get_') && name !== 'get_backtest_results' ? { id } : {} });
       expect(fetchMock).toHaveBeenCalledTimes(RESEARCH_TOOLS.length);
@@ -47,7 +47,7 @@ describe('isolated research surface', () => {
     const row = { id, user_id: credential.userId, title: 'Research', python_code: 'secret', api_key: 'secret', result: { metrics: { sharpeRatio: 2, api_secret: 'secret' } } };
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ data: row }), { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
-    const { client, close } = await use(new Set(['strategies']));
+    const { client, close } = await use(new Set(['research_mcp_read']));
     try {
       const result = await client.callTool({ name: 'get_strategy', arguments: { id } });
       expect(result.structuredContent).toEqual({ data: { id, title: 'Research' } });
@@ -68,7 +68,7 @@ describe('isolated research surface', () => {
 
   it('never dispatches forbidden names or arbitrary nested calls', async () => {
     const fetchMock = vi.fn(); vi.stubGlobal('fetch', fetchMock);
-    const { client, close } = await use(new Set(['strategies', 'trading_credentials', 'orders', 'orders_paper', 'data']));
+    const { client, close } = await use(new Set(['research_mcp_read']));
     try {
       for (const name of ['place_order', 'execute_strategy', 'create_strategy', 'update_strategy', 'sync_portfolio', 'compute_risk',
         'create_connection', 'create_webhook', 'delete_webhook', 'list_accounts', 'list_orders', 'get_order', 'configure_overlay',
@@ -81,7 +81,7 @@ describe('isolated research surface', () => {
   });
   it('fails closed for unknown scopes and unauthenticated calls', async () => {
     const fetchMock = vi.fn(); vi.stubGlobal('fetch', fetchMock);
-    for (const [scopes, authed] of [[null, true], [new Set(['data']), true], [null, false]] as const) {
+    for (const [scopes, authed] of [[null, true], [new Set(['data']), true], [new Set(['strategies','orders','trading_credentials']), true], [new Set(['research_mcp_read','orders']), true], [null, false]] as const) {
       const { client, close } = await use(scopes, authed);
       try {
         const result = await client.callTool({ name: 'list_strategies', arguments: {} }).catch(() => ({ isError: true }));

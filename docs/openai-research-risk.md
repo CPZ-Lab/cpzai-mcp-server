@@ -25,16 +25,11 @@ OAuth uses dynamic public-client registration, exact registered callback URI,
 S256 PKCE, isolated token encryption key, resource and read-scope checks. The
 existing stateless OAuth primitive has a process-local code replay guard and
 underlying-key-based token revocation; distributed replay protection and
-credential revocation tests are mandatory before horizontally scaling. The
-dedicated keyless login route must mint a least-privilege credential bound to
-the authenticated CPZAI account and post it directly to this isolated service.
-Current platform login hardcodes the incumbent host; the integration is not
-implemented or deployed yet. No user-pasted API-key mode is offered here.
+credential revocation tests are mandatory before horizontally scaling. The dedicated keyless login integration is implemented as a separate CPZAI candidate branch, not deployed. MCP authorization signs an audience-, client-, redirect-, PKCE- and expiry-bound handoff; CPZAI verifies the signed-in account and eligibility, then issues a separate 24-hour research grant which cannot authenticate to general platform APIs. The isolated MCP validates audience, exact scope and handoff hash. No user-pasted API key mode.
 
 Build with `npm run build`, then run `node dist/research-index.js` only in a
 separately configured test environment (not production). Required environment
-names: RESEARCH_MCP_BASE_URL, RESEARCH_MCP_LOGIN_URL, RESEARCH_MCP_TOKEN_SECRET
-(at least 32 characters of cryptographic randomness); optional
+names: RESEARCH_MCP_BASE_URL, RESEARCH_MCP_LOGIN_URL (dedicated /research-mcp-authorize), RESEARCH_MCP_TOKEN_SECRET and RESEARCH_MCP_HANDOFF_SECRET (distinct, at least 32 characters of cryptographic randomness), RESEARCH_MCP_API_BASE_URL (dedicated /functions/v1/research-mcp-access); optional
 RESEARCH_OPENAI_DOMAIN_CHALLENGE. Upstream API base must point at an approved
 test environment. Run tests via `npm run check`; never use real API keys in tests.
 

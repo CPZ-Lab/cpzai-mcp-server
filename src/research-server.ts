@@ -2,7 +2,6 @@ import { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { callRestApi } from './api-client.js';
 import { formatResult } from './tool-result.js';
-import { TOOL_SCOPES } from './scopes.js';
 
 // No generic dispatcher or inherited tool registration. Each route below is
 // a fixed GET, with an explicit result projection; code, config, arbitrary
@@ -64,7 +63,7 @@ export function createResearchServer(credential: ResearchCredential | null, scop
   const error = (status: number, message: string) => formatResult({ ok: false, status, data: { error: message } });
   for (const name of RESEARCH_TOOLS) {
     const [resource, individual, title] = specs[name];
-    if (credential && (!scopes || !TOOL_SCOPES[name]?.some(scope => scopes.has(scope)))) continue;
+    if (credential && (!scopes || !scopes.has('research_mcp_read') || scopes.size !== 1)) continue;
     const inputSchema = individual ? idInput : resource === 'backtests' ? backtestPaging : paging;
     server.registerTool(name, {
       title,
