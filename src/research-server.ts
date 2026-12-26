@@ -1,6 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import { callRestApi } from './api-client.js';
+import type { ResearchApi } from './research-api.js';
 import { formatResult } from './tool-result.js';
 
 // No generic dispatcher or inherited tool registration. Each route below is
@@ -56,7 +56,7 @@ function project(resource: Resource, row: Record<string, unknown>) {
   }
 }
 
-export function createResearchServer(credential: ResearchCredential | null, scopes: ReadonlySet<string> | null) {
+export function createResearchServer(credential: ResearchCredential | null, scopes: ReadonlySet<string> | null, researchApi: ResearchApi) {
   const server = new McpServer({ name: 'cpzai-research-risk', title: 'CPZAI Research & Risk', version: '0.1.0' }, {
     instructions: 'Read existing strategy metadata, saved backtest metrics and aggregate risk snapshots. Recorded data may be stale. No trading, changes, arbitrary fields, fresh calculations or investment advice.',
   });
@@ -79,7 +79,7 @@ export function createResearchServer(credential: ResearchCredential | null, scop
       if (!individual) for (const [key, value] of Object.entries(parsed.data)) if (value !== undefined) query[key] = String(value);
       if (!individual && !query.limit) query.limit = '20';
       const id = individual && 'id' in parsed.data ? parsed.data.id : '';
-      const response = await callRestApi({ method: 'GET', path: '/' + resource + (individual ? '/' + id : ''), query, ...credential, redirectPolicy: 'error' });
+      const response = await researchApi({ method: 'GET', path: '/' + resource + (individual ? '/' + id : ''), query, ...credential });
       // Do not relay provider error payloads that might include sensitive fields.
       if (!response.ok) return error(response.status, 'CPZAI could not return this record.');
       const body = object(response.data) ? response.data.data : undefined;

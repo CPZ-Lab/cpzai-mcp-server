@@ -19,6 +19,8 @@ export interface ApiCallOptions {
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   /** Research service refuses redirects instead of forwarding account credentials. */
   redirectPolicy?: 'error';
+  /** Isolated research grant proof; never supplied by a tool/client. */
+  researchProof?: string;
   path: string;
   body?: Record<string, unknown>;
   query?: Record<string, string>;
@@ -157,6 +159,7 @@ export async function callRestApi(opts: ApiCallOptions): Promise<ApiResult> {
   const headers: Record<string, string> = {
     'X-CPZ-Key': opts.apiKey,
     'X-CPZ-Secret': opts.apiSecret,
+    ...(opts.researchProof ? { 'X-Research-MCP-Proof': opts.researchProof } : {}),
     'Content-Type': 'application/json',
     'User-Agent': 'CPZ Lab (support@cpz-lab.com)',
     'x-request-id': requestId,

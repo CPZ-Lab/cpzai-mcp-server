@@ -16,7 +16,15 @@ afterEach(() => vi.unstubAllGlobals());
 
 it('requires PKCE, read-only scope, matching resource/redirect and bearer, rejects other routes', async () => {
   let handoffHash = '';
-  const fetchMock = vi.fn(async () => new Response(JSON.stringify({ data: { id: 'aaaaaaaa-0000-4000-8000-000000000001', scopes: ['research_mcp_read'], audience: BASE + '/mcp', handoff_hash: handoffHash } }), { status: 200 }));
+  let exchanged = false;
+  const fetchMock = vi.fn(async (url: string) => {
+    if (url.endsWith('/consume')) {
+      if (exchanged) return new Response(JSON.stringify({ error: 'already exchanged' }), { status: 409 });
+      exchanged = true;
+      return new Response(JSON.stringify({ consumed: true }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ data: { id: 'aaaaaaaa-0000-4000-8000-000000000001', scopes: ['research_mcp_read'], audience: BASE + '/mcp', handoff_hash: handoffHash, exchanged } }), { status: 200 });
+  });
   vi.stubGlobal('fetch', fetchMock);
   const server = createResearchApp(BASE, LOGIN, HANDOFF).listen(0, '127.0.0.1');
   await new Promise<void>(resolve => server.once('listening', resolve));

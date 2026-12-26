@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
+import { createResearchApi } from '../src/research-api.js';
 import { createResearchServer, RESEARCH_TOOLS } from '../src/research-server.js';
 
 const credential = { apiKey: 'tenant-a', apiSecret: 'synthetic-secret', userId: 'aaaaaaaa-0000-4000-8000-000000000001' };
 const id = '123e4567-e89b-42d3-a456-426614174000';
 
 async function use(scopes: Set<string> | null, authed = true) {
-  const server = createResearchServer(authed ? credential : null, scopes);
+  const server = createResearchServer(authed ? credential : null, scopes, createResearchApi('https://research.example.test/mcp', 'synthetic-test-handoff-secret-32-characters'));
   const client = new Client({ name: 'research-test', version: '1' });
   const [c, s] = InMemoryTransport.createLinkedPair();
   await server.connect(s);
@@ -35,6 +36,7 @@ describe('isolated research surface', () => {
       expect(fetchMock).toHaveBeenCalledTimes(RESEARCH_TOOLS.length);
       for (const [url, request] of fetchMock.mock.calls as unknown as [string, RequestInit][]) {
         expect(request.method).toBe('GET');
+        expect(new Headers(request.headers).get('x-research-mcp-proof')).toMatch(/^\d{13}\.[A-Za-z0-9_-]+$/);
         expect(new Headers(request.headers).get('x-cpz-key')).toBe('tenant-a');
         expect(new URL(url).pathname).toMatch(/\/v1\/(strategies|backtests|risk-snapshots)(\/[^/]+)?$/);
       }

@@ -3,7 +3,7 @@ import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto
 import { z } from 'zod';
 import { createMcpHandler } from '@modelcontextprotocol/server';
 import { createResearchServer } from './research-server.js';
-import { callRestApi } from './api-client.js';
+import { createResearchApi } from './research-api.js';
 import { createAuthCode, exchangeCode, getOAuthMetadata, getProtectedResourceMetadata, isRedirectUriRegistered, registerClient, resolveAccessToken, refreshAccessToken, refreshCredentials } from './oauth.js';
 
 const verifier = /^[A-Za-z0-9._~-]{43,128}$/;
@@ -21,6 +21,7 @@ export function createResearchApp(base: string, login: string, handoffSecret: st
   const app = express();
   const resource = base + '/mcp';
   if (handoffSecret.length < 32) throw new Error('Dedicated handoff secret required');
+  const researchApi = createResearchApi(resource, handoffSecret);
   const hash = (ticket: string) => createHash('sha256').update(ticket).digest('hex');
   function signHandoff(params: Record<string, unknown>) {
     const payload = Buffer.from(JSON.stringify({ ...params, aud: resource, nonce: randomUUID(), exp: Date.now() + 5 * 60_000 })).toString('base64url');
@@ -90,11 +91,11 @@ export function createResearchApp(base: string, login: string, handoffSecret: st
   });
   async function verifiedAccount(apiKey: string, apiSecret: string) {
     if (!/^research_key_[0-9a-f-]{36}$/i.test(apiKey) || !/^[0-9a-f]{64}$/.test(apiSecret)) return null;
-    const result = await callRestApi({ method: 'GET', path: '/me', apiKey, apiSecret, timeoutMs: 3000, redirectPolicy: 'error' });
-    const identity = (result.data as { data?: { id?: unknown; scopes?: unknown; audience?: unknown; handoff_hash?: unknown } } | null)?.data;
+    const result = await researchApi({ method: 'GET', path: '/me', apiKey, apiSecret, timeoutMs: 3000 });
+    const identity = (result.data as { data?: { id?: unknown; scopes?: unknown; audience?: unknown; handoff_hash?: unknown; exchanged?: unknown } } | null)?.data;
     const raw = identity?.scopes;
     const id = z.string().uuid().safeParse(identity?.id);
-    return result.ok && id.success && Array.isArray(raw) && raw.length === 1 && raw[0] === 'research_mcp_read' && identity?.audience === resource && typeof identity?.handoff_hash === 'string' && /^[0-9a-f]{64}$/.test(identity.handoff_hash) ? { userId: id.data, scopes: new Set<string>(raw), handoffHash: identity.handoff_hash } : null;
+    return result.ok && id.success && Array.isArray(raw) && raw.length === 1 && raw[0] === 'research_mcp_read' && identity?.audience === resource && typeof identity.exchanged === 'boolean' && typeof identity?.handoff_hash === 'string' && /^[0-9a-f]{64}$/.test(identity.handoff_hash) ? { userId: id.data, scopes: new Set<string>(raw), handoffHash: identity.handoff_hash, exchanged: identity.exchanged } : null;
   }
   app.post('/oauth/authorize', async (req, res) => {
     const params = authParams(req.body);
@@ -104,7 +105,7 @@ export function createResearchApp(base: string, login: string, handoffSecret: st
       res.status(400).json({ error: 'invalid_request' }); return;
     }
     const account = await verifiedAccount(api_key, api_secret);
-    if (!account || account.handoffHash !== hash(ticket)) { res.status(403).json({ error: 'access_denied' }); return; }
+    if (!account || account.exchanged || account.handoffHash !== hash(ticket)) { res.status(403).json({ error: 'access_denied' }); return; }
     const url = new URL(params.redirect_uri);
     url.searchParams.set('code', createAuthCode(params.client_id, api_key, api_secret, params.redirect_uri, params.code_challenge, 'S256'));
     if (params.state) url.searchParams.set('state', params.state);
@@ -120,13 +121,20 @@ export function createResearchApp(base: string, login: string, handoffSecret: st
       token = exchangeCode(b.code, b.client_id, b.redirect_uri, b.code_verifier);
     } else if (b.grant_type === 'refresh_token' && typeof b.refresh_token === 'string') {
       const credentials = refreshCredentials(b.refresh_token);
-      if (credentials && await verifiedAccount(credentials.apiKey, credentials.apiSecret)) token = refreshAccessToken(b.refresh_token, b.client_id);
+      if (credentials && (await verifiedAccount(credentials.apiKey, credentials.apiSecret))?.exchanged) token = refreshAccessToken(b.refresh_token, b.client_id);
     }
     if (!token) { res.status(400).json({ error: 'invalid_grant' }); return; }
     const credentials = resolveAccessToken(token.access_token);
-    if (!credentials || !await verifiedAccount(credentials.apiKey, credentials.apiSecret)) {
-      res.status(400).json({ error: 'invalid_grant' }); return;
-    }
+    const account = credentials && await verifiedAccount(credentials.apiKey, credentials.apiSecret);
+    if (!credentials || !account) { res.status(400).json({ error: 'invalid_grant' }); return; }
+    if (b.grant_type === 'authorization_code') {
+      // One atomic exchange across all MCP processes. A code replay on a
+      // different process can pass stateless PKCE but cannot consume the grant.
+      const consumed = !account.exchanged && await researchApi({ method: 'POST', path: '/consume', ...credentials, timeoutMs: 3000 });
+      if (!consumed || !consumed.ok || (consumed.data as { consumed?: unknown })?.consumed !== true) {
+        res.status(400).json({ error: 'invalid_grant' }); return;
+      }
+    } else if (!account.exchanged) { res.status(400).json({ error: 'invalid_grant' }); return; }
     res.json({ ...token, scope: 'read' });
   });
   app.post('/mcp', async (req, res, next) => {
@@ -138,8 +146,8 @@ export function createResearchApp(base: string, login: string, handoffSecret: st
       res.set('WWW-Authenticate', `Bearer resource_metadata="${metadata}", scope="read"`).status(401).json({ error: 'unauthorized' }); return;
     }
     const account = creds ? await verifiedAccount(creds.apiKey, creds.apiSecret) : null;
-    if (creds && !account) { res.set('WWW-Authenticate', `Bearer resource_metadata="${metadata}", error="invalid_token"`).status(401).json({ error: 'invalid_token' }); return; }
-    const handler = createMcpHandler(() => createResearchServer(creds && account ? { ...creds, userId: account.userId } : null, account?.scopes ?? null), { legacy: 'stateless' });
+    if (creds && !account?.exchanged) { res.set('WWW-Authenticate', `Bearer resource_metadata="${metadata}", error="invalid_token"`).status(401).json({ error: 'invalid_token' }); return; }
+    const handler = createMcpHandler(() => createResearchServer(creds && account ? { ...creds, userId: account.userId } : null, account?.scopes ?? null, researchApi), { legacy: 'stateless' });
     try {
       const headers = new Headers();
       for (const [key, value] of Object.entries(req.headers)) if (typeof value === 'string' && key !== 'content-length') headers.set(key, value);
