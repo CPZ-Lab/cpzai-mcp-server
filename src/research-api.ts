@@ -8,7 +8,9 @@ export function createResearchApi(resource: string, handoffSecret: string): Rese
   return async opts => {
     const hash = createHash('sha256').update(opts.apiKey + '.' + opts.apiSecret).digest('hex');
     const timestamp = String(Date.now());
-    const proof = createHmac('sha256', handoffSecret).update(JSON.stringify([resource, opts.method, '/v1' + opts.path, hash, timestamp])).digest('base64url');
+    const query = new URLSearchParams(opts.query ?? {}).toString();
+    const target = '/v1' + opts.path + (query ? '?' + query : '');
+    const proof = createHmac('sha256', handoffSecret).update(JSON.stringify([resource, opts.method, target, hash, timestamp])).digest('base64url');
     return callRestApi({ ...opts, redirectPolicy: 'error', researchProof: timestamp + '.' + proof });
   };
 }

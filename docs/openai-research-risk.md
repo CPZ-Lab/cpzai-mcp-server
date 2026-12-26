@@ -3,8 +3,7 @@
 This branch creates a dedicated read-only runtime in `src/research-index.ts`.
 The incumbent MCP server, registry entry and clients are unchanged. Do not
 run the incumbent entrypoint for this service. A separate origin, dedicated
-secret, and verified CPZAI account-login route are mandatory. Local protocol
-and OAuth tests use synthetic accounts and mocked upstream calls.
+secret, and verified CPZAI account-login route are mandatory. Local protocol and OAuth tests use synthetic accounts. The companion platform candidate also has a disposable PostgreSQL integration harness using the actual edge handler and two independent MCP processes on loopback; Supabase Auth and PostgREST are not live.
 
 ## Scope and controls
 
@@ -23,13 +22,13 @@ redistribution rights and account entitlements are verified.
 
 OAuth uses dynamic public-client registration, exact registered callback URI,
 S256 PKCE, isolated token encryption key, resource and read-scope checks. The
-existing OAuth primitive has a process-local code replay guard; the dedicated edge also atomically consumes each research grant once across MCP instances. Every edge request requires short-lived server proof tied to method, route, audience and credential hash. Cross-instance staging verification and credential revocation tests are still mandatory before horizontally scaling. The dedicated keyless login integration is implemented as a separate CPZAI candidate branch, not deployed. MCP authorization signs an audience-, client-, redirect-, PKCE- and expiry-bound handoff; CPZAI verifies the signed-in account and eligibility, then issues a separate 24-hour research grant which cannot authenticate to general platform APIs. The isolated MCP validates audience, exact scope and handoff hash. No user-pasted API key mode.
+existing OAuth primitive has a process-local code replay guard; the dedicated edge also atomically consumes each research grant once across MCP instances. Every edge request requires short-lived server proof tied to method, route and exact query, audience and credential hash. Local real-DB cross-process exchange and credential revocation passed; hosted staging verification remains mandatory before horizontally scaling. The dedicated edge reserves a shared per-grant request allowance of 120 requests per fixed minute and propagates a retryable 429 to OAuth/MCP callers. Identity and tool reads both count. Terminal grants are retained for 24 hours after revocation/expiry before bounded SQL cleanup. Underlying grant expiration and revocation invalidate access and refresh tokens. If an initial token exchange fails after a local code is consumed, restart sign-in. The dedicated keyless login integration is implemented as a separate CPZAI candidate branch, not deployed. MCP authorization signs an audience-, client-, redirect-, PKCE- and expiry-bound handoff; CPZAI verifies the signed-in account and eligibility, then issues a separate 24-hour research grant which cannot authenticate to general platform APIs. The isolated MCP validates audience, exact scope and handoff hash. No user-pasted API key mode.
 
 Build with `npm run build`, then run `node dist/research-index.js` only in a
 separately configured test environment (not production). Required environment
 names: RESEARCH_MCP_BASE_URL, RESEARCH_MCP_LOGIN_URL (dedicated /research-mcp-authorize), RESEARCH_MCP_TOKEN_SECRET and RESEARCH_MCP_HANDOFF_SECRET (distinct, at least 32 characters of cryptographic randomness), RESEARCH_MCP_API_BASE_URL (dedicated /functions/v1/research-mcp-access); optional
 RESEARCH_OPENAI_DOMAIN_CHALLENGE. Upstream API base must point at an approved
-test environment. Run tests via `npm run check`; never use real API keys in tests.
+test environment. Run tests via `npm run check`; never use real API keys in tests. Run the companion platform candidate's disposable PostgreSQL integration test with this candidate checkout for cross-process OAuth and data isolation, using only synthetic credentials. Verify the final deployed auth and reviewer journey independently.
 
 ## Directory submission checklist
 

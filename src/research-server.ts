@@ -81,7 +81,7 @@ export function createResearchServer(credential: ResearchCredential | null, scop
       const id = individual && 'id' in parsed.data ? parsed.data.id : '';
       const response = await researchApi({ method: 'GET', path: '/' + resource + (individual ? '/' + id : ''), query, ...credential });
       // Do not relay provider error payloads that might include sensitive fields.
-      if (!response.ok) return error(response.status, 'CPZAI could not return this record.');
+      if (!response.ok) return error(response.status, response.status === 429 ? 'Research request limit reached. Retry after one minute.' : 'CPZAI could not return this record.');
       const body = object(response.data) ? response.data.data : undefined;
       const owned = (row: unknown): row is Record<string, unknown> => object(row) && row.user_id === credential.userId;
       if (individual) {

@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { request } from 'node:http';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createResearchApp } from '../src/research-app.js';
@@ -17,7 +17,17 @@ afterEach(() => vi.unstubAllGlobals());
 it('requires PKCE, read-only scope, matching resource/redirect and bearer, rejects other routes', async () => {
   let handoffHash = '';
   let exchanged = false;
-  const fetchMock = vi.fn(async (url: string) => {
+  let limited = false;
+  const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+    if (limited) return new Response(JSON.stringify({ error: 'Research request rate limited' }), { status: 429, headers: { 'Retry-After': '60' } });
+    if (new URL(url).pathname.endsWith('/strategies')) {
+      const headers = new Headers(init?.headers);
+      const [timestamp, signature] = (headers.get('X-Research-MCP-Proof') ?? '').split('.');
+      const hash = createHash('sha256').update(API_KEY + '.' + SECRET).digest('hex');
+      const expected = createHmac('sha256', HANDOFF).update(JSON.stringify([BASE + '/mcp', 'GET', '/v1/strategies?limit=2&offset=0', hash, timestamp])).digest('base64url');
+      if (signature !== expected) return new Response(JSON.stringify({ error: 'Invalid synthetic query proof' }), { status: 401 });
+      return new Response(JSON.stringify({ data: [{ id: 'aaaaaaaa-1111-4000-8000-000000000001', user_id: 'aaaaaaaa-0000-4000-8000-000000000001', title: 'Alice example', code: 'private-test-sentinel' }], count: 1 }), { status: 200 });
+    }
     if (url.endsWith('/consume')) {
       if (exchanged) return new Response(JSON.stringify({ error: 'already exchanged' }), { status: 409 });
       exchanged = true;
@@ -74,5 +84,16 @@ it('requires PKCE, read-only scope, matching resource/redirect and bearer, rejec
     expect(response.status).toBe(200);
     expect(JSON.stringify(response.body)).toContain('list_strategies');
     expect(JSON.stringify(response.body)).not.toContain('place_order');
+    const reqHeaders = { authorization: 'Bearer ' + token.body.access_token, accept: 'application/json, text/event-stream', 'mcp-protocol-version': '2025-06-18' };
+    const read = await http('/mcp', { ...call, params: { name: 'list_strategies', arguments: { limit: 2, offset: 0 } } }, reqHeaders);
+    expect(read.status).toBe(200);
+    expect(JSON.stringify(read.body)).toContain('Alice example');
+    expect(JSON.stringify(read.body)).not.toContain('private-test-sentinel');
+    limited = true;
+    const refusal = await http('/mcp', call, reqHeaders);
+    expect(refusal.status).toBe(429);
+    expect(refusal.headers['retry-after']).toBe('60');
+    const refresh = await http('/oauth/token', { grant_type: 'refresh_token', client_id: params.client_id, refresh_token: token.body.refresh_token });
+    expect(refresh.status).toBe(429);
   } finally { await new Promise<void>(resolve => server.close(() => resolve())); }
 });
