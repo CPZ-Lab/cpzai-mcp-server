@@ -17,6 +17,8 @@ const MAX_RETRY_DELAY_MS = 5_000;
 
 export interface ApiCallOptions {
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  /** Research service refuses redirects instead of forwarding account credentials. */
+  redirectPolicy?: 'error';
   path: string;
   body?: Record<string, unknown>;
   query?: Record<string, string>;
@@ -175,6 +177,7 @@ export async function callRestApi(opts: ApiCallOptions): Promise<ApiResult> {
     try {
       response = await fetch(url.toString(), {
         method: opts.method,
+        ...(opts.redirectPolicy ? { redirect: opts.redirectPolicy } : {}),
         headers,
         body,
         signal: AbortSignal.timeout(remainingMs),
