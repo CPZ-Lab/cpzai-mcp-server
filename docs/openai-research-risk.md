@@ -23,9 +23,7 @@ redistribution rights and account entitlements are verified.
 
 OAuth uses dynamic public-client registration, exact registered callback URI,
 S256 PKCE, isolated token encryption key, resource and read-scope checks. The
-existing stateless OAuth primitive has a process-local code replay guard and
-underlying-key-based token revocation; distributed replay protection and
-credential revocation tests are mandatory before horizontally scaling. The dedicated keyless login integration is implemented as a separate CPZAI candidate branch, not deployed. MCP authorization signs an audience-, client-, redirect-, PKCE- and expiry-bound handoff; CPZAI verifies the signed-in account and eligibility, then issues a separate 24-hour research grant which cannot authenticate to general platform APIs. The isolated MCP validates audience, exact scope and handoff hash. No user-pasted API key mode.
+existing OAuth primitive has a process-local code replay guard; the dedicated edge also atomically consumes each research grant once across MCP instances. Every edge request requires short-lived server proof tied to method, route, audience and credential hash. Cross-instance staging verification and credential revocation tests are still mandatory before horizontally scaling. The dedicated keyless login integration is implemented as a separate CPZAI candidate branch, not deployed. MCP authorization signs an audience-, client-, redirect-, PKCE- and expiry-bound handoff; CPZAI verifies the signed-in account and eligibility, then issues a separate 24-hour research grant which cannot authenticate to general platform APIs. The isolated MCP validates audience, exact scope and handoff hash. No user-pasted API key mode.
 
 Build with `npm run build`, then run `node dist/research-index.js` only in a
 separately configured test environment (not production). Required environment
