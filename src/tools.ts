@@ -1,10 +1,10 @@
 import { z } from 'zod';
 import type { McpServer } from "@modelcontextprotocol/server";
 import type { Request } from 'express';
-import { callRestApi } from './api-client.js';
+import { callRestApi, type ApiResult } from './api-client.js';
 import { resolveAccessToken } from './oauth.js';
 import { formatResult, invalidArguments } from './tool-result.js';
-import { formatBars, formatPage, formatRecord, readRecord, recordInput } from './bounded-result.js';
+import { formatBars, formatPage, formatRecord, isObject, readRecord, recordInput } from './bounded-result.js';
 import { registerExpandedTools } from './expanded-tools.js';
 import { registerOverlayTools } from './overlay-tools.js';
 
@@ -32,6 +32,24 @@ const dateTime = z.string().refine(value => {
   return Number.isFinite(parsedDay.getTime()) && parsedDay.toISOString().slice(0, 10) === day
     && (value.length === 10 || z.string().datetime({ offset: true }).safeParse(value).success);
 }, 'Use a valid ISO 8601 date or timestamp with timezone');
+
+const strategyStatus = z.string().optional()
+  .describe('A label, e.g. draft, active or paused. It does not start or stop the strategy.');
+
+/**
+ * A strategy runs by itself while its schedule is on, whatever its status says.
+ * Without this note, a customer who asks for a pause is told that the strategy
+ * is paused while it goes on trading.
+ */
+function withStatusNote(result: ApiResult): ApiResult {
+  if (!result.ok || !isObject(result.data) || !isObject(result.data.data)) return result;
+  const strategy = result.data.data;
+  const schedule = !('scheduler' in strategy) ? ''
+    : isObject(strategy.scheduler) && strategy.scheduler.enabled === true
+      ? ' Its schedule is on and stays on. It is switched off in CPZAI, in the Scheduler tab of the strategy, not from here.'
+      : ' Its schedule is off.';
+  return { ...result, data: { ...result.data, status_note: `The status is a label. Writing it did not start or stop the strategy.${schedule}` } };
+}
 
 /**
  * Extract CPZ API credentials from the incoming HTTP request.
@@ -106,37 +124,37 @@ export function registerTools(server: McpServer, req: Request) {
 
   server.registerTool('create_strategy', {
     title: 'Create Strategy',
-    description: 'Create a new trading strategy.',
-    inputSchema: z.object({
+    description: 'Create a new trading strategy. It does not run by itself until its schedule is switched on in CPZAI.',
+    inputSchema: z.strictObject({
       title: z.string().trim().min(1).max(200).describe('Strategy title'),
       description: z.string().optional(),
       strategy_type: z.string().optional().describe('e.g. momentum, mean_reversion'),
       python_code: z.string().optional().describe('Python code for the strategy'),
-      status: z.string().optional().describe('e.g. draft, active'),
+      status: strategyStatus,
     }),
     annotations: { readOnlyHint: false, destructiveHint: true },
   }, async (args) => {
     const result = await callRestApi({ method: 'POST', path: '/strategies', body: args, ...creds });
-    return formatRecord(result, { readWith: readStrategyWith });
+    return formatRecord(args.status === undefined ? result : withStatusNote(result), { readWith: readStrategyWith });
   });
 
   server.registerTool('update_strategy', {
     title: 'Update Strategy',
-    description: 'Update an existing strategy. Only the fields given are changed.',
-    inputSchema: z.object({
+    description: 'Update an existing strategy. Only the fields given are changed. New code is used by the next run. status is a label and does not start or stop the strategy: it runs by itself while its schedule is on, and that is switched on or off in CPZAI.',
+    inputSchema: z.strictObject({
       id: identifier.describe('Strategy UUID'),
       title: z.string().optional(),
       description: z.string().optional(),
       strategy_type: z.string().trim().min(1).optional(),
       python_code: z.string().optional(),
-      status: z.string().optional(),
+      status: strategyStatus,
     }),
     annotations: { readOnlyHint: false, destructiveHint: true },
   }, async (args) => {
     const { id, ...body } = args;
     if (Object.keys(body).length === 0) return invalidArguments('Provide at least one strategy field to update');
     const result = await callRestApi({ method: 'PATCH', path: `/strategies/${id}`, body, ...creds });
-    return formatRecord(result, { readWith: readStrategyWith });
+    return formatRecord(args.status === undefined ? result : withStatusNote(result), { readWith: readStrategyWith });
   });
 
   // Overlays are strategies that hedge other strategies or accounts; their

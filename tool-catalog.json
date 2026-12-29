@@ -58,7 +58,7 @@
   {
     "name": "create_strategy",
     "title": "Create Strategy",
-    "description": "Create a new trading strategy.",
+    "description": "Create a new trading strategy. It does not run by itself until its schedule is switched on in CPZAI.",
     "annotations": {
       "title": "Create Strategy",
       "readOnlyHint": false,
@@ -443,7 +443,7 @@
   {
     "name": "update_strategy",
     "title": "Update Strategy",
-    "description": "Update an existing strategy. Only the fields given are changed.",
+    "description": "Update an existing strategy. Only the fields given are changed. New code is used by the next run. status is a label and does not start or stop the strategy: it runs by itself while its schedule is on, and that is switched on or off in CPZAI.",
     "annotations": {
       "title": "Update Strategy",
       "readOnlyHint": false,

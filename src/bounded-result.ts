@@ -40,7 +40,7 @@ interface Measured {
   children?: Map<string, Measured>;
 }
 
-const isObject = (value: unknown): value is JsonObject =>
+export const isObject = (value: unknown): value is JsonObject =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
 const sizeOf = (value: unknown): number => JSON.stringify(value)?.length ?? 0;
