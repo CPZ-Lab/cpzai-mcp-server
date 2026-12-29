@@ -503,14 +503,15 @@ app.post(MCP_PATHS, cors, async (req, res, next) => {
   // Scopes shape discovery only. A tools/call carries its own enforcement
   // downstream, so filtering it here would only turn a clear 403 into a
   // missing tool.
-  const scopes = requestsToolList(req.body) && credential.status === 'valid' ? credential.scopes : null;
-
+  const held = credential.status === 'valid' ? credential.scopes : null;
+  const scopes = requestsToolList(req.body) ? held : null;
+  const brief = held?.has('trading_brief') ?? false;
 
   // `legacy: 'stateless'` is what lets one endpoint answer both eras: a
   // 2026-07-28 client gets the modern path (server/discover, cacheable list
   // results, no handshake), and an initialize-based client on 2025-11-25 or
   // 2025-06-18 is served exactly as before.
-  const handler = createMcpHandler(() => createMcpServer(req, { mode: endpoint.mode, scopes, orders: endpoint.orders }), {
+  const handler = createMcpHandler(() => createMcpServer(req, { mode: endpoint.mode, scopes, orders: endpoint.orders, brief }), {
     legacy: 'stateless',
     onerror: error => console.error('[mcp] handler error', {
       message: error.message,

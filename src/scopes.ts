@@ -66,6 +66,9 @@ export const TOOL_SCOPES: Record<string, string[]> = {
   list_webhooks: ['strategies', 'data', 'orders', 'orders_paper', 'trading_credentials', 'data_connections', 'storage', 'simons'],
   create_webhook: ['strategies', 'data', 'orders', 'orders_paper', 'trading_credentials', 'data_connections', 'storage', 'simons'],
   delete_webhook: ['strategies', 'data', 'orders', 'orders_paper', 'trading_credentials', 'data_connections', 'storage', 'simons'],
+  // Not a permission of the key. /me adds this word while the customer lets
+  // this connection read their trading brief, a switch on their own page.
+  get_trading_brief: ['trading_brief'],
   // get_profile, search_tools and call_tool need no resource scope.
 };
 

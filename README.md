@@ -4,7 +4,7 @@ A Model Context Protocol adapter for [CPZAI](https://ai.cpz-lab.com): strategies
 
 **Hosted endpoint:** `https://mcp.cpz-lab.com/mcp`
 **Transport:** stateless Streamable HTTP
-**Current source:** version 1.6.2: 39 tools, three guide resources, two workflow prompts.
+**Current source:** version 1.7.0: 40 tools, three guide resources, two workflow prompts.
 **Public page and documentation:** `https://mcp.cpz-lab.com/` (also at `/docs`)
 
 This README describes the updated source, not a completed production deployment. Use your connected client's `tools/list`, `resources/list`, and `prompts/list` to verify deployed capabilities. The previous source registered 21 tools; old references to 18 tools or a proposed 29-tool release were inaccurate.
@@ -91,6 +91,7 @@ Every tool states a `title`, `readOnlyHint` and `destructiveHint` explicitly, wi
 | Webhooks | `create_webhook` | Subscribe an HTTPS endpoint to events |
 | Webhooks | `delete_webhook` | Remove a webhook subscription |
 | Profile | `get_profile` | Read your authenticated profile |
+| Profile | `get_trading_brief` | Read the goals, limits and past tests the customer wrote down, while they have it switched on for this connection |
 
 Filters in the table are optional. Single-record tools require a CPZ record UUID returned by a corresponding list tool. `get_order` takes the CPZ record ID, not the broker order ID. File reads return metadata; they do not download file contents or sample rows. Backtest tools read saved runs; they do not start a backtest.
 
@@ -181,7 +182,7 @@ For clients with no deferral of their own. `tools/list` returns 16 tools instead
 
 - `search_tools`: natural-language or keyword query, optional `category`, returns each match with its **full input schema**. Searches tool names, titles, descriptions, parameter names, and parameter descriptions, so a field name such as `unsettled` or `entity_id` finds the tool that accepts it. Categories: strategies, backtests, orders, positions, accounts, market-data, risk, data, webhooks, middle-office, profile.
 - `call_tool`: invokes a discovered tool by name with an arguments object matching its `input_schema`, and returns that tool's result unchanged.
-- Every state-changing tool (`place_order`, `execute_strategy`, `create_strategy`, `update_strategy`, `create_connection`, `create_webhook`, `delete_webhook`, `sync_portfolio`, `compute_risk`, `configure_overlay`) plus the read anchors `list_accounts`, `list_positions`, `list_orders`, `get_market_data`.
+- Every state-changing tool (`place_order`, `execute_strategy`, `create_strategy`, `update_strategy`, `create_connection`, `create_webhook`, `delete_webhook`, `sync_portfolio`, `compute_risk`, `configure_overlay`) plus the read anchors `list_accounts`, `list_positions`, `list_orders`, `get_market_data`, and `get_trading_brief` when the customer has it switched on.
 
 `call_tool` dispatches **read-only tools only**. A client gates approval on the tool name it can see, so routing an order through a generic dispatcher would hide it from the check meant to catch it. It also refuses a read-only tool that is already advertised, and answers an unknown name with near matches rather than a guess. Arguments are validated against the real tool schema before dispatch; a rejection returns the offending paths and that tool's schema.
 
@@ -198,7 +199,9 @@ The server is stateless in both eras: no sessions, no `Mcp-Session-Id`, one fres
 
 ### Scope-aware discovery
 
-`tools/list` carries only the tools the calling credential's scopes permit. A `data` key sees 13 tools, not 39; an `orders_paper` key (trading limited to paper accounts) sees the order surface but not `execute_strategy`, `list_accounts` or the middle office; an identity-only OAuth token sees `get_profile` alone; `search_tools` will not return an out-of-scope tool and `call_tool` will not dispatch one. Scopes come from `GET /me` on the REST API, cached per credential for 60 seconds and looked up only for `tools/list`, never on the call path.
+`tools/list` carries only the tools the calling credential's scopes permit. A `data` key sees 13 tools, not 40; an `orders_paper` key (trading limited to paper accounts) sees the order surface but not `execute_strategy`, `list_accounts` or the middle office; an identity-only OAuth token sees `get_profile` alone; `search_tools` will not return an out-of-scope tool and `call_tool` will not dispatch one. Scopes come from `GET /me` on the REST API, cached per credential for 60 seconds, and filter only `tools/list`, never a call.
+
+`get_trading_brief` works differently: no key holds a permission for it. The customer switches it on for one connection, on their page My trading brief. `/me` then lists the word `trading_brief`, and only that connection is offered the tool and told about it in the server notes. After switching off, a client that still has the old list gets a 403 with `upstream_code: "trading_brief_off"`.
 
 If the lookup fails, or the REST API deployment predates the `scopes` field, the full catalogue is advertised and the reason is logged: unknown is not the same as none. Filtering is discovery, not enforcement. The REST API remains the only thing that decides what a credential may touch, so a tool that is present can still return 403.
 

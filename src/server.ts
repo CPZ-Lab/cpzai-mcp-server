@@ -38,13 +38,15 @@ export interface ServerOptions {
    * advertised nor callable. Defaults to true.
    */
   orders?: boolean;
+  /** True when the customer lets this connection read their trading brief. Defaults to false. */
+  brief?: boolean;
 }
 
 export function createMcpServer(req: Request, options: ToolMode | ServerOptions = {}) {
-  const { mode = 'full', scopes = null, orders = true } = typeof options === 'string' ? { mode: options } as ServerOptions : options;
+  const { mode = 'full', scopes = null, orders = true, brief = false } = typeof options === 'string' ? { mode: options } as ServerOptions : options;
 
   const server = new McpServer(serverIdentity(), {
-    instructions: serverInstructions(mode, orders),
+    instructions: serverInstructions(mode, orders, brief),
     // Serve the 2026-07-28 revision alongside every legacy one the SDK still
     // supports. A 2026-07-28 client gets the stateless path and server/discover;
     // Claude Code (2025-06-18) and existing connectors negotiate as before.

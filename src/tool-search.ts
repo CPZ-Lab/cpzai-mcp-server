@@ -42,6 +42,7 @@ export const COMPACT_ANCHORS = new Set([
   'list_positions',
   'list_orders',
   'get_market_data',
+  'get_trading_brief',
 ]);
 
 /** Tools advertised in `tools/list` for the given mode. */

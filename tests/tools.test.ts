@@ -53,6 +53,7 @@ describe('registerTools', () => {
       'get_profile',
       'get_risk_snapshot',
       'get_strategy',
+      'get_trading_brief',
       'list_accounts',
       'list_cash_flows',
       'list_connections',
@@ -73,7 +74,7 @@ describe('registerTools', () => {
       'sync_portfolio',
       'update_strategy',
     ]);
-    expect(registered).toHaveLength(39);
+    expect(registered).toHaveLength(40);
   });
 
   it('extracts CPZ key/secret from X-CPZ-Key headers', () => {

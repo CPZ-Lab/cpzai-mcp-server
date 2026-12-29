@@ -34,11 +34,11 @@ describe('expanded tools over MCP', () => {
     vi.unstubAllEnvs();
   });
 
-  it('advertises all ten additions as read-only, idempotent tools', async () => {
+  it('advertises all eleven additions as read-only, idempotent tools', async () => {
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name).sort()).toEqual([
       'get_backtest_result', 'get_data_file', 'get_order', 'get_risk_snapshot',
-      'list_cash_flows', 'list_data_files', 'list_deals', 'list_fund_periods',
+      'get_trading_brief', 'list_cash_flows', 'list_data_files', 'list_deals', 'list_fund_periods',
       'list_journal_entries', 'list_lifecycle_events',
     ]);
     for (const tool of tools) {
