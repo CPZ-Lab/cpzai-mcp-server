@@ -1,0 +1,28 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "cpzai-research-risk",
+  "version": "0.1.0",
+  "description": "Review existing systematic strategies, saved backtests and saved portfolio risk snapshots from your connected CPZAI account. Research only.",
+  "author": { "name": "CPZAI", "email": "support@cpz-lab.com", "url": "https://ai.cpz-lab.com" },
+  "homepage": "https://ai.cpz-lab.com",
+  "repository": "https://github.com/CPZ-Lab/cpzai-mcp-server",
+  "license": "MIT",
+  "keywords": ["research", "risk", "backtests"],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "CPZAI Research & Risk",
+        "shortDescription": "Review saved research and risk",
+        "longDescription": "Read your saved strategy records, backtest results and portfolio risk snapshots. The research-only service does not execute strategies, compute new risk, trade, change records or provide current market data. Recorded data may be stale. Not investment advice.",
+        "developerName": "CPZAI",
+        "category": "Productivity",
+        "capabilities": ["Read saved strategies", "Review saved backtests", "Review saved risk snapshots"],
+        "defaultPrompt": [
+          "Review my saved backtests and compare the recorded results.",
+          "Summarize my most recent saved risk snapshot, including its timestamp.",
+          "List my existing strategies without changing them."
+        ]
+      }
+    }
+  }
+}
