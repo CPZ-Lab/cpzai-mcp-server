@@ -59,6 +59,9 @@ configure_overlay writes role, policy and targets atomically and REPLACES them: 
 ## Trading and recovery
 Start with list_accounts; select a tradable account and confirm its environment matches the user's intent. place_order requires a positive quantity, price for limit/stop_limit, and stop_price for stop/stop_limit. Broker stop-order support varies. Only day duration is exposed because it is supported consistently across routes. execute_strategy executes code and can trade; it is not a read-only signal or dry-run tool. A user-authorized workflow should not automatically place another order after execution.
 
+## Orders the owner approves one by one
+A customer can ask to approve every order of a connection. place_order then answers status pending_approval with an approval_id, expires_at and approve_at, and nothing has reached a broker. The owner decides on the Approvals page at approve_at, within 15 minutes; no tool approves or rejects. get_order_approval reads the decision, and list_order_approvals lists what waits. Once effective_status is approved there are 10 minutes to send place_order again with the same arguments and that approval_id: a changed order is refused, and one approval places one order. rejected or expired means nothing was placed. After a timeout on that second call, get_order_approval says what happened: approved means the order was never sent, consumed that it was sent and its outcome is not recorded yet, placed or failed that the broker answered. execute_strategy is refused on such a connection, because a strategy places orders without asking.
+
 The adapter never retries POST, PATCH, PUT, or DELETE. An unconfirmed mutation may have reached the platform or broker. Inspect orders and broker state before any resubmission; an empty local order page is not proof that a broker order failed. There is no end-to-end idempotent order retry guarantee on this interface.
 
 ## Capability boundaries
@@ -74,7 +77,8 @@ Connect to https://mcp.cpz-lab.com/mcp over stateless Streamable HTTP using OAut
 | Strategy management, backtest reads, overlay reads and configuration | strategies |
 | Data files, connections, quotes, historical bars | data |
 | Account listing | trading_credentials |
-| Orders and strategy execution | orders |
+| Orders and their approvals | orders, or orders_paper for paper accounts only |
+| Strategy execution | orders |
 | Positions, risk, portfolio sync, middle-office reads | trading_credentials or orders |
 | Webhooks | Any recognized resource scope |
 | Profile | Authenticated identity |

@@ -181,6 +181,18 @@
     }
   },
   {
+    "name": "get_order_approval",
+    "title": "Get Order Approval",
+    "description": "Read one order approval by the approval_id of a pending_approval answer. effective_status approved means place_order accepts this approval_id until expires_at. After rejected or expired nothing is placed for it. placed and failed carry the broker's answer in result.",
+    "annotations": {
+      "title": "Get Order Approval",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
     "name": "get_overlay_exposure",
     "title": "Get Overlay Exposure",
     "description": "Resolve one overlay strategy's hedge: what its targets (strategies or broker accounts) carry, what the overlay itself holds, the combined book, and how far the hedge is from policy (objective, target ratio, tolerance band, current ratio, drift, advisory suggested order), plus hedge effectiveness and base/overlay/combined P&L. When complete is false a price or price history is missing: the hedge ratio and suggested order are withheld (null) and never estimated. Read-only; places no order. Requires the strategies scope.",
@@ -337,6 +349,18 @@
     }
   },
   {
+    "name": "list_order_approvals",
+    "title": "List Order Approvals",
+    "description": "List one page of the orders held for the account owner's approval, newest first. effective_status is pending, approved, rejected, consumed, placed or failed, or expired once expires_at has passed. The owner decides in CPZAI: no tool here approves or rejects an order.",
+    "annotations": {
+      "title": "List Order Approvals",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
     "name": "list_orders",
     "title": "List Orders",
     "description": "List trading orders. Filter by status, symbol, side, strategy, or client_order_id. Filtering by the original client_order_id reconciles an order whose submission outcome is unknown; an empty or incomplete result does not prove the order was never submitted.",
@@ -423,7 +447,7 @@
   {
     "name": "place_order",
     "title": "Place Order",
-    "description": "Place an order on a tradable account: account_id and broker_credential_id are the account_id and id fields list_accounts returns for it. Live accounts trade real money. Stop orders and time-in-force support depend on the broker. Saxo Bank, tastytrade and Kalshi orders run through the CPZ gateway (pre-trade guard, margin check, idempotency). A timeout leaves the outcome unknown: the order may have been submitted, and list_orders filtered by client_order_id shows what CPZAI recorded.",
+    "description": "Place an order on a tradable account: account_id and broker_credential_id are the account_id and id fields list_accounts returns for it. Live accounts trade real money. Stop orders and time-in-force support depend on the broker. Saxo Bank, tastytrade and Kalshi orders run through the CPZ gateway (pre-trade guard, margin check, idempotency). A timeout leaves the outcome unknown: the order may have been submitted, and list_orders filtered by client_order_id shows what CPZAI recorded. A customer can ask to approve every order of a connection: the answer is then status pending_approval with an approval_id, nothing has been placed, the owner decides at the approve_at link, and place_order with that approval_id and the same arguments places the approved order.",
     "annotations": {
       "title": "Place Order",
       "readOnlyHint": false,

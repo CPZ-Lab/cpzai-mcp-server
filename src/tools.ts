@@ -17,6 +17,7 @@ const readStrategyWith = 'get_strategy returns any of them through its field arg
 const readBacktestWith = 'get_backtest_result returns any of them through its field argument.';
 const readRiskWith = 'get_risk_snapshot returns any of them through its field argument.';
 const readOrderWith = 'get_order returns any of them through its field argument.';
+const readApprovalWith = 'get_order_approval returns any of them through its field argument.';
 const symbol = z.string().trim().min(1).max(32).regex(/^[A-Za-z0-9^][A-Za-z0-9./:_=^\-]*$/).transform(value => value.toUpperCase());
 const symbols = z.array(symbol).min(1).max(100);
 // Order symbols also take tastytrade's forms: a future (/ESZ6), a futures
@@ -212,7 +213,7 @@ export function registerTools(server: McpServer, req: Request) {
 
   server.registerTool('place_order', {
     title: 'Place Order',
-    description: 'Place an order on a tradable account: account_id and broker_credential_id are the account_id and id fields list_accounts returns for it. Live accounts trade real money. Stop orders and time-in-force support depend on the broker. Saxo Bank, tastytrade and Kalshi orders run through the CPZ gateway (pre-trade guard, margin check, idempotency). A timeout leaves the outcome unknown: the order may have been submitted, and list_orders filtered by client_order_id shows what CPZAI recorded.',
+    description: 'Place an order on a tradable account: account_id and broker_credential_id are the account_id and id fields list_accounts returns for it. Live accounts trade real money. Stop orders and time-in-force support depend on the broker. Saxo Bank, tastytrade and Kalshi orders run through the CPZ gateway (pre-trade guard, margin check, idempotency). A timeout leaves the outcome unknown: the order may have been submitted, and list_orders filtered by client_order_id shows what CPZAI recorded. A customer can ask to approve every order of a connection: the answer is then status pending_approval with an approval_id, nothing has been placed, the owner decides at the approve_at link, and place_order with that approval_id and the same arguments places the approved order.',
     inputSchema: z.object({
       account_id: z.string().trim().min(1).describe('Trading account ID from list_accounts'),
       broker_credential_id: identifier.describe('Tradable broker credential ID from list_accounts'),
@@ -227,6 +228,8 @@ export function registerTools(server: McpServer, req: Request) {
         .describe('Your order identity (max 50 characters). End-to-end retry deduplication is not guaranteed. Set before submission, it stays known even if the call times out. After an unknown outcome the order may already be at the broker; list_orders with this client_order_id shows what CPZAI recorded. A gateway-assigned identity may be unavailable if its reply is lost.'),
       position_effect: z.enum(['open', 'close']).optional()
         .describe('Options on tastytrade: "open" confirms a sell-to-open (writing an option). A sell of an option the account does not hold is refused without it.'),
+      approval_id: identifier.optional()
+        .describe('The approval_id of a pending_approval answer, valid once the owner has approved it and until its expires_at. It goes with the same arguments as that order: a changed order is refused, and one approval places one order.'),
     }),
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
   }, async (args) => {
@@ -241,6 +244,32 @@ export function registerTools(server: McpServer, req: Request) {
     const result = await callRestApi({ method: 'POST', path: '/orders', body: args, timeoutMs: 60_000, ...creds });
     return formatResult(result);
   });
+
+  server.registerTool('list_order_approvals', {
+    title: 'List Order Approvals',
+    description: 'List one page of the orders held for the account owner\'s approval, newest first. effective_status is pending, approved, rejected, consumed, placed or failed, or expired once expires_at has passed. The owner decides in CPZAI: no tool here approves or rejects an order.',
+    inputSchema: z.object({
+      status: z.enum(['pending', 'approved', 'rejected', 'consumed', 'placed', 'failed']).optional()
+        .describe('Filter by the stored status. A pending or approved row past its expires_at keeps that status and reads expired in effective_status.'),
+      limit: pageLimit,
+      offset: pageOffset,
+    }),
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  }, async (args) => {
+    const query: Record<string, string> = {};
+    if (args.status) query.status = args.status;
+    if (args.limit) query.limit = String(args.limit);
+    if (args.offset) query.offset = String(args.offset);
+    const result = await callRestApi({ method: 'GET', path: '/order-approvals', query, ...creds });
+    return formatPage(result, { offset: args.offset, readWith: readApprovalWith });
+  });
+
+  server.registerTool('get_order_approval', {
+    title: 'Get Order Approval',
+    description: 'Read one order approval by the approval_id of a pending_approval answer. effective_status approved means place_order accepts this approval_id until expires_at. After rejected or expired nothing is placed for it. placed and failed carry the broker\'s answer in result.',
+    inputSchema: recordInput('The approval_id of a pending_approval answer, or an id from list_order_approvals'),
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  }, async (args) => readRecord(args, readApprovalWith, () => callRestApi({ method: 'GET', path: `/order-approvals/${args.id}`, ...creds })));
 
   // ── Positions ───────────────────────────────────────────────
 

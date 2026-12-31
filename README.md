@@ -4,7 +4,7 @@ A Model Context Protocol adapter for [CPZAI](https://ai.cpz-lab.com): strategies
 
 **Hosted endpoint:** `https://mcp.cpz-lab.com/mcp`
 **Transport:** stateless Streamable HTTP
-**Current source:** version 1.7.0: 40 tools, three guide resources, two workflow prompts.
+**Current source:** version 1.8.0: 42 tools, three guide resources, two workflow prompts.
 **Public page and documentation:** `https://mcp.cpz-lab.com/` (also at `/docs`)
 
 This README describes the updated source, not a completed production deployment. Use your connected client's `tools/list`, `resources/list`, and `prompts/list` to verify deployed capabilities. The previous source registered 21 tools; old references to 18 tools or a proposed 29-tool release were inaccurate.
@@ -63,6 +63,8 @@ Every tool states a `title`, `readOnlyHint` and `destructiveHint` explicitly, wi
 | Backtests | `get_backtest_result` | Read one saved backtest run |
 | Orders | `list_orders` | status, symbol, side, strategy_id |
 | Orders | `get_order` | Read one CPZ order record |
+| Orders | `list_order_approvals` | Orders held for the owner's approval: status |
+| Orders | `get_order_approval` | Read one approval by the id a `pending_approval` answer returned |
 | Orders | `place_order` | Submit an order to the selected connected account |
 | Portfolio | `list_positions` | account_id, symbol |
 | Portfolio | `sync_portfolio` | Synchronize connected broker portfolios |
@@ -116,6 +118,8 @@ Middle-office lists support optional `entity_id` for an entity book where the ca
 Use `list_accounts` to inspect `environment` and `tradable` before selecting an account. `tradable: true` filters to routable accounts; false or omitted includes all. Account discovery covers more providers than order routing. Live or paper execution follows the chosen account and platform controls.
 
 `place_order` requires positive quantities. Limit/stop-limit orders require `price`; stop/stop-limit orders require `stop_price`. Only `time_in_force: "day"` is exposed, because legacy routes support that duration only. Supported order types remain broker-dependent. `execute_strategy` can place trades and is not a signal preview or dry run. Invoke these tools only for trading the user has authorized.
+
+A customer can ask to approve every order of a connection. `place_order` then answers `status: "pending_approval"` with an `approval_id`, and nothing reaches a broker. The owner decides on the Approvals page in CPZAI within 15 minutes; no tool can approve. `get_order_approval` reads the decision. After an approval, `place_order` with the same arguments and that `approval_id` places the order, once, within 10 minutes. A changed order, a second use and an expired approval are refused.
 
 Tool annotations describe side effects. Actual authorization is enforced by the REST API's key, subscription, ownership, and resource-scope checks. Legacy `read`/`write`/`trade` permissions are expanded by that API into resource scopes.
 
@@ -199,7 +203,7 @@ The server is stateless in both eras: no sessions, no `Mcp-Session-Id`, one fres
 
 ### Scope-aware discovery
 
-`tools/list` carries only the tools the calling credential's scopes permit. A `data` key sees 13 tools, not 40; an `orders_paper` key (trading limited to paper accounts) sees the order surface but not `execute_strategy`, `list_accounts` or the middle office; an identity-only OAuth token sees `get_profile` alone; `search_tools` will not return an out-of-scope tool and `call_tool` will not dispatch one. Scopes come from `GET /me` on the REST API, cached per credential for 60 seconds, and filter only `tools/list`, never a call.
+`tools/list` carries only the tools the calling credential's scopes permit. A `data` key sees 13 tools, not 42; an `orders_paper` key (trading limited to paper accounts) sees the order surface but not `execute_strategy`, `list_accounts` or the middle office; an identity-only OAuth token sees `get_profile` alone; `search_tools` will not return an out-of-scope tool and `call_tool` will not dispatch one. Scopes come from `GET /me` on the REST API, cached per credential for 60 seconds, and filter only `tools/list`, never a call.
 
 `get_trading_brief` works differently: no key holds a permission for it. The customer switches it on for one connection, on their page My trading brief. `/me` then lists the word `trading_brief`, and only that connection is offered the tool and told about it in the server notes. After switching off, a client that still has the old list gets a 403 with `upstream_code: "trading_brief_off"`.
 
