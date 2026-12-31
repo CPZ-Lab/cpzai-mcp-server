@@ -4,7 +4,8 @@ A Model Context Protocol adapter for [CPZAI](https://ai.cpz-lab.com): strategies
 
 **Hosted endpoint:** `https://mcp.cpz-lab.com/mcp`
 **Transport:** stateless Streamable HTTP
-**Current source:** version 1.4.0: 34 tools, three guide resources, two workflow prompts.
+**Current source:** version 1.8.0: 42 tools, three guide resources, two workflow prompts.
+**Public page and documentation:** `https://mcp.cpz-lab.com/` (also at `/docs`)
 
 This README describes the updated source, not a completed production deployment. Use your connected client's `tools/list`, `resources/list`, and `prompts/list` to verify deployed capabilities. The previous source registered 21 tools; old references to 18 tools or a proposed 29-tool release were inaccurate.
 
@@ -33,6 +34,20 @@ Use your client's equivalent connector settings when its configuration format di
 
 OAuth access tokens are opaque and accepted by this server. Do not pass them directly to the REST API. Legacy `Bearer cpz_key_…SECRET` credentials are disabled by default; use header authentication or OAuth.
 
+## Connector identity
+
+How a client draws this server in its own interface (name, icon, links) comes from the server, in three places, because clients differ in which one they read:
+
+- `serverInfo` on `initialize` and `server/discover`: `title` (`CPZAI`), `description`, `websiteUrl` and `icons`.
+- Icon files at the host root: `/favicon.ico` (16, 32 and 48 px), `/icon.svg`, `/favicon-32.png`, `/favicon-48.png`, `/apple-touch-icon.png`, `/icon-192.png` and `/icon-512.png`. Use `/icon-512.png` wherever a listing asks for an icon upload.
+- The root page at `/` (and `/docs`), which links those icons and documents setup, order approvals, example prompts and every tool. The tool table is rendered from the same registrations `tools/list` serves, so it cannot drift from the server.
+
+Add the connector to Claude with a prefilled dialog: `https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=CPZAI&connectorUrl=https%3A%2F%2Fmcp.cpz-lab.com%2Fmcp`.
+
+The artwork has one source, `assets/cpzai-mark.svg`. After changing it run `npm run build:brand` (needs `rsvg-convert`), which regenerates `src/brand-assets.ts`. The image is built from `src/` only, so the icons ship inside that module.
+
+Every tool states a `title`, `readOnlyHint` and `destructiveHint` explicitly, with a name of at most 64 characters. `tests/brand.test.ts` enforces this on both endpoints, because connector directories reject a server whose tools leave them out.
+
 ## Tool catalog
 
 | Domain | Tool | Purpose |
@@ -40,7 +55,7 @@ OAuth access tokens are opaque and accepted by this server. Do not pass them dir
 | Strategies | `list_strategies` | status, strategy_type, title |
 | Strategies | `get_strategy` | Read one strategy |
 | Strategies | `create_strategy` | Create a strategy |
-| Strategies | `update_strategy` | Update selected strategy fields |
+| Strategies | `update_strategy` | Update selected strategy fields. The status is a label and does not start or stop it |
 | Overlays | `list_overlays` | Overlay strategies with their full hedge policy and targets |
 | Overlays | `get_overlay_exposure` | One overlay's exposure, hedge drift, suggested order, effectiveness and P&L |
 | Overlays | `configure_overlay` | Set or remove an overlay's role, policy and targets atomically |
@@ -48,8 +63,8 @@ OAuth access tokens are opaque and accepted by this server. Do not pass them dir
 | Backtests | `get_backtest_result` | Read one saved backtest run |
 | Orders | `list_orders` | status, symbol, side, strategy_id |
 | Orders | `get_order` | Read one CPZ order record |
-| Orders | `list_order_approvals` | Orders held for the owner's approval, with effective_status |
-| Orders | `get_order_approval` | One approval by the id a pending_approval answer returned |
+| Orders | `list_order_approvals` | Orders held for the owner's approval: status |
+| Orders | `get_order_approval` | Read one approval by the id a `pending_approval` answer returned |
 | Orders | `place_order` | Submit an order to the selected connected account |
 | Portfolio | `list_positions` | account_id, symbol |
 | Portfolio | `sync_portfolio` | Synchronize connected broker portfolios |
@@ -78,20 +93,23 @@ OAuth access tokens are opaque and accepted by this server. Do not pass them dir
 | Webhooks | `create_webhook` | Subscribe an HTTPS endpoint to events |
 | Webhooks | `delete_webhook` | Remove a webhook subscription |
 | Profile | `get_profile` | Read your authenticated profile |
+| Profile | `get_trading_brief` | Read the goals, limits and past tests the customer wrote down, while they have it switched on for this connection |
 
 Filters in the table are optional. Single-record tools require a CPZ record UUID returned by a corresponding list tool. `get_order` takes the CPZ record ID, not the broker order ID. File reads return metadata; they do not download file contents or sample rows. Backtest tools read saved runs; they do not start a backtest.
 
+Answers are kept to about 60,000 characters, because Claude accepts about 150,000 per tool result in claude.ai and 25,000 tokens in Claude Code. A larger strategy, backtest, order, risk snapshot or data file answer leaves out its largest fields and names each one, with its size, in `omitted_fields`. `get_strategy`, `get_backtest_result`, `get_order`, `get_risk_snapshot` and `get_data_file` take one of those names in `field` and return it in pages (`field_offset`, `field_limit`, `next_offset`). `get_backtest_results` returns 10 runs by default.
+
 ### Pagination and data
 
-All list tools take `limit` (integer 1–100) and `offset` (nonnegative integer, default 0), plus any sorting fields in their advertised schemas. The default limit is 50, except `list_accounts`, which defaults to 100. Use an explicit limit when paging. REST `count` is the current page length, not a total. Continue paging until fewer than `limit` items are returned before reporting a complete portfolio.
+All list tools except `list_watchlist` and `list_overlays` take `limit` (integer 1–100) and `offset` (nonnegative integer, default 0), plus any sorting fields in their advertised schemas. The default limit is 50, except `list_accounts`, which defaults to 100, and `get_backtest_results`, which defaults to 10. Use an explicit limit when paging. `count` is the current page length, not a total. When an answer has a `next_offset`, more records follow however short the page is: continue from there. Otherwise advance `offset` by the number of records returned, and continue until a page has fewer than `limit` before reporting a complete portfolio. The other two return everything in one answer: `list_watchlist` at most 10 symbols and `list_overlays` at most 200 overlays, where `truncated: true` means the rest cannot be read from here.
 
 ```json
 {"limit":100,"offset":0}
 ```
 
-For the next page of the same list, use `{"limit":100,"offset":100}`. An upstream error is not an empty final page.
+After a full page of 100, the next one is `{"limit":100,"offset":100}`. An upstream error is not an empty final page.
 
-`get_bars` accepts `symbols`, `timeframe`, `start`, `end`, `limit` (1–10,000 bars per symbol), and `feed` (`iex` or `sip`, subject to provider entitlements). Supported timeframes are `1Min`, `5Min`, `15Min`, `30Min`, `1Hour`, `2Hour`, `4Hour`, `1Day`, `1Week`, and `1Month`.
+`get_bars` accepts `symbols`, `timeframe`, `start`, `end`, `limit` (1–10,000 bars per symbol), and `feed` (`iex` or `sip`, subject to provider entitlements). Supported timeframes are `1Min`, `5Min`, `15Min`, `30Min`, `1Hour`, `2Hour`, `4Hour`, `1Day`, `1Week`, and `1Month`. One answer holds about 500 bars in all. A larger history is filled symbol by symbol and marked `truncated: true`. `bars_omitted` counts the bars left out per symbol, and `next_calls` holds the arguments of the calls that return them: make each one as it is, and those its answer names in turn. With a `start` a symbol that was cut has its oldest bars in the first answer, and without one its newest. Together the answers hold every bar asked for, once. Pass an `end` for a fixed window: without one, a symbol left for a later call is read up to the moment of that call.
 
 Middle-office lists support optional `entity_id` for an entity book where the caller is an active member; otherwise they use the personal book. Preserve minor-unit decimal strings as exact values rather than converting them to JavaScript numbers.
 
@@ -100,6 +118,8 @@ Middle-office lists support optional `entity_id` for an entity book where the ca
 Use `list_accounts` to inspect `environment` and `tradable` before selecting an account. `tradable: true` filters to routable accounts; false or omitted includes all. Account discovery covers more providers than order routing. Live or paper execution follows the chosen account and platform controls.
 
 `place_order` requires positive quantities. Limit/stop-limit orders require `price`; stop/stop-limit orders require `stop_price`. Only `time_in_force: "day"` is exposed, because legacy routes support that duration only. Supported order types remain broker-dependent. `execute_strategy` can place trades and is not a signal preview or dry run. Invoke these tools only for trading the user has authorized.
+
+A customer can ask to approve every order of a connection. `place_order` then answers `status: "pending_approval"` with an `approval_id`, and nothing reaches a broker. The owner decides on the Approvals page in CPZAI within 15 minutes; no tool can approve. `get_order_approval` reads the decision. After an approval, `place_order` with the same arguments and that `approval_id` places the order, once, within 10 minutes. A changed order, a second use and an expired approval are refused.
 
 Tool annotations describe side effects. Actual authorization is enforced by the REST API's key, subscription, ownership, and resource-scope checks. Legacy `read`/`write`/`trade` permissions are expanded by that API into resource scopes.
 
@@ -166,7 +186,7 @@ For clients with no deferral of their own. `tools/list` returns 16 tools instead
 
 - `search_tools`: natural-language or keyword query, optional `category`, returns each match with its **full input schema**. Searches tool names, titles, descriptions, parameter names, and parameter descriptions, so a field name such as `unsettled` or `entity_id` finds the tool that accepts it. Categories: strategies, backtests, orders, positions, accounts, market-data, risk, data, webhooks, middle-office, profile.
 - `call_tool`: invokes a discovered tool by name with an arguments object matching its `input_schema`, and returns that tool's result unchanged.
-- Every state-changing tool (`place_order`, `execute_strategy`, `create_strategy`, `update_strategy`, `create_connection`, `create_webhook`, `delete_webhook`, `sync_portfolio`, `compute_risk`, `configure_overlay`) plus the read anchors `list_accounts`, `list_positions`, `list_orders`, `get_market_data`.
+- Every state-changing tool (`place_order`, `execute_strategy`, `create_strategy`, `update_strategy`, `create_connection`, `create_webhook`, `delete_webhook`, `sync_portfolio`, `compute_risk`, `configure_overlay`) plus the read anchors `list_accounts`, `list_positions`, `list_orders`, `get_market_data`, and `get_trading_brief` when the customer has it switched on.
 
 `call_tool` dispatches **read-only tools only**. A client gates approval on the tool name it can see, so routing an order through a generic dispatcher would hide it from the check meant to catch it. It also refuses a read-only tool that is already advertised, and answers an unknown name with near matches rather than a guess. Arguments are validated against the real tool schema before dispatch; a rejection returns the offending paths and that tool's schema.
 
@@ -183,7 +203,9 @@ The server is stateless in both eras: no sessions, no `Mcp-Session-Id`, one fres
 
 ### Scope-aware discovery
 
-`tools/list` carries only the tools the calling credential's scopes permit. A `data` key sees 13 tools, not 41; an `orders_paper` key (trading limited to paper accounts) sees the order surface but not `execute_strategy`, `list_accounts` or the middle office; an identity-only OAuth token sees `get_profile` alone; `search_tools` will not return an out-of-scope tool and `call_tool` will not dispatch one. Scopes come from `GET /me` on the REST API, cached per credential for 60 seconds and looked up only for `tools/list`, never on the call path.
+`tools/list` carries only the tools the calling credential's scopes permit. A `data` key sees 13 tools, not 42; an `orders_paper` key (trading limited to paper accounts) sees the order surface but not `execute_strategy`, `list_accounts` or the middle office; an identity-only OAuth token sees `get_profile` alone; `search_tools` will not return an out-of-scope tool and `call_tool` will not dispatch one. Scopes come from `GET /me` on the REST API, cached per credential for 60 seconds, and filter only `tools/list`, never a call.
+
+`get_trading_brief` works differently: no key holds a permission for it. The customer switches it on for one connection, on their page My trading brief. `/me` then lists the word `trading_brief`, and only that connection is offered the tool and told about it in the server notes. After switching off, a client that still has the old list gets a 403 with `upstream_code: "trading_brief_off"`.
 
 If the lookup fails, or the REST API deployment predates the `scopes` field, the full catalogue is advertised and the reason is logged: unknown is not the same as none. Filtering is discovery, not enforcement. The REST API remains the only thing that decides what a credential may touch, so a tool that is present can still return 403.
 

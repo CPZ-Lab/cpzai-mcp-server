@@ -1,15 +1,23 @@
 import { z } from 'zod';
 import type { McpServer } from "@modelcontextprotocol/server";
 import type { Request } from 'express';
-import { callRestApi } from './api-client.js';
+import { callRestApi, type ApiResult } from './api-client.js';
 import { resolveAccessToken } from './oauth.js';
 import { formatResult, invalidArguments } from './tool-result.js';
+import { formatBars, formatPage, formatRecord, isObject, readRecord, recordInput } from './bounded-result.js';
 import { registerExpandedTools } from './expanded-tools.js';
 import { registerOverlayTools } from './overlay-tools.js';
 
 const pageLimit = z.number().int().min(1).max(100).optional().describe('Page size (default 50, maximum 100)');
 const pageOffset = z.number().int().min(0).optional().describe('Rows to skip; increase by returned count for the next page');
 const identifier = z.string().uuid();
+// Saved runs average hundreds of kilobytes each, so this list asks for fewer.
+const DEFAULT_BACKTEST_PAGE = 10;
+const readStrategyWith = 'get_strategy returns any of them through its field argument.';
+const readBacktestWith = 'get_backtest_result returns any of them through its field argument.';
+const readRiskWith = 'get_risk_snapshot returns any of them through its field argument.';
+const readOrderWith = 'get_order returns any of them through its field argument.';
+const readApprovalWith = 'get_order_approval returns any of them through its field argument.';
 const symbol = z.string().trim().min(1).max(32).regex(/^[A-Za-z0-9^][A-Za-z0-9./:_=^\-]*$/).transform(value => value.toUpperCase());
 const symbols = z.array(symbol).min(1).max(100);
 // Order symbols also take tastytrade's forms: a future (/ESZ6), a futures
@@ -25,6 +33,24 @@ const dateTime = z.string().refine(value => {
   return Number.isFinite(parsedDay.getTime()) && parsedDay.toISOString().slice(0, 10) === day
     && (value.length === 10 || z.string().datetime({ offset: true }).safeParse(value).success);
 }, 'Use a valid ISO 8601 date or timestamp with timezone');
+
+const strategyStatus = z.string().optional()
+  .describe('A label, e.g. draft, active or paused. It does not start or stop the strategy.');
+
+/**
+ * A strategy runs by itself while its schedule is on, whatever its status says.
+ * Without this note, a customer who asks for a pause is told that the strategy
+ * is paused while it goes on trading.
+ */
+function withStatusNote(result: ApiResult): ApiResult {
+  if (!result.ok || !isObject(result.data) || !isObject(result.data.data)) return result;
+  const strategy = result.data.data;
+  const schedule = !('scheduler' in strategy) ? ''
+    : isObject(strategy.scheduler) && strategy.scheduler.enabled === true
+      ? ' Its schedule is on and stays on. It is switched off in CPZAI, in the Scheduler tab of the strategy, not from here.'
+      : ' Its schedule is off.';
+  return { ...result, data: { ...result.data, status_note: `The status is a label. Writing it did not start or stop the strategy.${schedule}` } };
+}
 
 /**
  * Extract CPZ API credentials from the incoming HTTP request.
@@ -69,7 +95,7 @@ export function registerTools(server: McpServer, req: Request) {
 
   server.registerTool('list_strategies', {
     title: 'List Strategies',
-    description: 'List all trading strategies. Supports filtering by status, type, and title search.',
+    description: 'List trading strategies. Supports filtering by status, type, and title search. A page too large for one answer leaves out its largest fields, such as code, and names them in omitted_fields on each row.',
     inputSchema: z.object({
       status: z.string().optional().describe('Filter by status (e.g. active, draft)'),
       strategy_type: z.string().optional().describe('Filter by strategy type'),
@@ -86,52 +112,50 @@ export function registerTools(server: McpServer, req: Request) {
     if (args.limit) query.limit = String(args.limit);
     if (args.offset) query.offset = String(args.offset);
     const result = await callRestApi({ method: 'GET', path: '/strategies', query, ...creds });
-    return formatResult(result);
+    return formatPage(result, { offset: args.offset, readWith: readStrategyWith });
   });
 
   server.registerTool('get_strategy', {
     title: 'Get Strategy',
-    description: 'Get a specific strategy by ID.',
-    inputSchema: z.object({ id: identifier.describe('Strategy UUID') }),
+    description: 'Get one strategy by ID, including its code. A record too large for one answer leaves out its largest fields and names them in omitted_fields; field returns one of them in pages.',
+    inputSchema: recordInput('Strategy UUID'),
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
-  }, async (args) => {
-    const result = await callRestApi({ method: 'GET', path: `/strategies/${args.id}`, ...creds });
-    return formatResult(result);
-  });
+  }, async ({ id, ...field }) =>
+    readRecord(field, readStrategyWith, () => callRestApi({ method: 'GET', path: `/strategies/${id}`, ...creds })));
 
   server.registerTool('create_strategy', {
     title: 'Create Strategy',
-    description: 'Create a new trading strategy.',
-    inputSchema: z.object({
+    description: 'Create a new trading strategy. It does not run by itself until its schedule is switched on in CPZAI.',
+    inputSchema: z.strictObject({
       title: z.string().trim().min(1).max(200).describe('Strategy title'),
       description: z.string().optional(),
       strategy_type: z.string().optional().describe('e.g. momentum, mean_reversion'),
       python_code: z.string().optional().describe('Python code for the strategy'),
-      status: z.string().optional().describe('e.g. draft, active'),
+      status: strategyStatus,
     }),
-    annotations: { readOnlyHint: false },
+    annotations: { readOnlyHint: false, destructiveHint: true },
   }, async (args) => {
     const result = await callRestApi({ method: 'POST', path: '/strategies', body: args, ...creds });
-    return formatResult(result);
+    return formatRecord(args.status === undefined ? result : withStatusNote(result), { readWith: readStrategyWith });
   });
 
   server.registerTool('update_strategy', {
     title: 'Update Strategy',
-    description: 'Update an existing strategy. Pass only the fields to change.',
-    inputSchema: z.object({
+    description: 'Update an existing strategy. Only the fields given are changed. New code is used by the next run. status is a label and does not start or stop the strategy: it runs by itself while its schedule is on, and that is switched on or off in CPZAI.',
+    inputSchema: z.strictObject({
       id: identifier.describe('Strategy UUID'),
       title: z.string().optional(),
       description: z.string().optional(),
       strategy_type: z.string().trim().min(1).optional(),
       python_code: z.string().optional(),
-      status: z.string().optional(),
+      status: strategyStatus,
     }),
-    annotations: { readOnlyHint: false },
+    annotations: { readOnlyHint: false, destructiveHint: true },
   }, async (args) => {
     const { id, ...body } = args;
     if (Object.keys(body).length === 0) return invalidArguments('Provide at least one strategy field to update');
     const result = await callRestApi({ method: 'PATCH', path: `/strategies/${id}`, body, ...creds });
-    return formatResult(result);
+    return formatRecord(args.status === undefined ? result : withStatusNote(result), { readWith: readStrategyWith });
   });
 
   // Overlays are strategies that hedge other strategies or accounts; their
@@ -142,32 +166,34 @@ export function registerTools(server: McpServer, req: Request) {
 
   server.registerTool('get_backtest_results', {
     title: 'Get Backtest Results',
-    description: 'List backtest run results, optionally filtered by strategy.',
+    description: 'List saved backtest runs with their metrics, optionally filtered by strategy. A page too large for one answer leaves out its largest fields, such as code, trades and chart points, and names them in omitted_fields on each row.',
     inputSchema: z.object({
       strategy_id: identifier.optional().describe('Filter by strategy UUID'),
-      limit: pageLimit,
+      limit: pageLimit.describe(`Page size (default ${DEFAULT_BACKTEST_PAGE}, maximum 100)`),
       offset: pageOffset,
     }),
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   }, async (args) => {
     const query: Record<string, string> = {};
     if (args.strategy_id) query.strategy_id = args.strategy_id;
-    if (args.limit) query.limit = String(args.limit);
+    query.limit = String(args.limit ?? DEFAULT_BACKTEST_PAGE);
     if (args.offset) query.offset = String(args.offset);
     const result = await callRestApi({ method: 'GET', path: '/backtests', query, ...creds });
-    return formatResult(result);
+    return formatPage(result, { offset: args.offset, readWith: readBacktestWith, keep: '/result/results' });
   });
 
   // ── Orders ──────────────────────────────────────────────────
 
   server.registerTool('list_orders', {
     title: 'List Orders',
-    description: 'List trading orders. Filter by status, symbol, side, or strategy.',
+    description: 'List trading orders. Filter by status, symbol, side, strategy, or client_order_id. Filtering by the original client_order_id reconciles an order whose submission outcome is unknown; an empty or incomplete result does not prove the order was never submitted.',
     inputSchema: z.object({
       status: z.string().optional(),
       symbol: symbol.optional(),
       side: z.string().optional().describe('buy or sell'),
       strategy_id: identifier.optional(),
+      client_order_id: z.string().trim().min(1).max(50).regex(/^[A-Za-z0-9._:-]+$/).optional()
+        .describe('The exact caller-supplied order identity to reconcile after an unknown outcome.'),
       limit: pageLimit,
       offset: pageOffset,
     }),
@@ -178,15 +204,16 @@ export function registerTools(server: McpServer, req: Request) {
     if (args.symbol) query.symbol = args.symbol;
     if (args.side) query.side = args.side;
     if (args.strategy_id) query.strategy_id = args.strategy_id;
+    if (args.client_order_id) query.client_order_id = args.client_order_id;
     if (args.limit) query.limit = String(args.limit);
     if (args.offset) query.offset = String(args.offset);
     const result = await callRestApi({ method: 'GET', path: '/orders', query, ...creds });
-    return formatResult(result);
+    return formatPage(result, { offset: args.offset, readWith: readOrderWith });
   });
 
   server.registerTool('place_order', {
     title: 'Place Order',
-    description: 'Place an order using a tradable account from list_accounts (pass its account_id and its id as broker_credential_id). Check its broker and environment; live accounts can trade real money. Stop orders and time-in-force support depend on the broker. Saxo Bank, tastytrade and Kalshi orders run through the CPZ gateway (pre-trade guard, margin check, idempotency). After a timeout, inspect list_orders for the client_order_id before retrying; submission may have succeeded. If the connection asks the owner to approve every order, the answer is status pending_approval with an approval_id and nothing is placed: tell the user to approve it at the approve_at link, check get_order_approval, and once it reads approved call place_order again with the same arguments plus approval_id.',
+    description: 'Place an order on a tradable account: account_id and broker_credential_id are the account_id and id fields list_accounts returns for it. Live accounts trade real money. Stop orders and time-in-force support depend on the broker. Saxo Bank, tastytrade and Kalshi orders run through the CPZ gateway (pre-trade guard, margin check, idempotency). A timeout leaves the outcome unknown: the order may have been submitted, and list_orders filtered by client_order_id shows what CPZAI recorded. A customer can ask to approve every order of a connection: the answer is then status pending_approval with an approval_id, nothing has been placed, the owner decides at the approve_at link, and place_order with that approval_id and the same arguments places the approved order.',
     inputSchema: z.object({
       account_id: z.string().trim().min(1).describe('Trading account ID from list_accounts'),
       broker_credential_id: identifier.describe('Tradable broker credential ID from list_accounts'),
@@ -198,13 +225,13 @@ export function registerTools(server: McpServer, req: Request) {
       stop_price: z.number().finite().positive().optional().describe('Trigger price; required for stop and stop_limit orders. Broker support varies.'),
       time_in_force: z.literal('day').optional().describe('Day orders only; other durations are not consistently supported by all routes'),
       client_order_id: z.string().trim().min(1).max(50).regex(/^[A-Za-z0-9._:-]+$/).optional()
-        .describe('Your idempotency key (max 50 characters). Resending it after a timeout returns the first order instead of placing a second. One is generated for Saxo Bank, tastytrade and Kalshi orders when omitted.'),
+        .describe('Your order identity (max 50 characters). End-to-end retry deduplication is not guaranteed. Set before submission, it stays known even if the call times out. After an unknown outcome the order may already be at the broker; list_orders with this client_order_id shows what CPZAI recorded. A gateway-assigned identity may be unavailable if its reply is lost.'),
       position_effect: z.enum(['open', 'close']).optional()
         .describe('Options on tastytrade: "open" confirms a sell-to-open (writing an option). A sell of an option the account does not hold is refused without it.'),
       approval_id: identifier.optional()
-        .describe('Only after a pending_approval answer that the owner has approved: the approval_id, sent with the same arguments as before. The approved order is placed once; a changed order is refused.'),
+        .describe('The approval_id of a pending_approval answer, valid once the owner has approved it and until its expires_at. It goes with the same arguments as that order: a changed order is refused, and one approval places one order.'),
     }),
-    annotations: { destructiveHint: true, idempotentHint: false },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
   }, async (args) => {
     if (['limit', 'stop_limit'].includes(args.order_type) && args.price === undefined) {
       return invalidArguments('price is required for limit and stop_limit orders');
@@ -220,9 +247,10 @@ export function registerTools(server: McpServer, req: Request) {
 
   server.registerTool('list_order_approvals', {
     title: 'List Order Approvals',
-    description: 'Orders held for the account owner\'s approval, newest first, with effective_status (pending, approved, rejected, consumed, placed, failed, or expired once past expires_at). The owner decides in the CPZAI app; no tool can approve an order.',
+    description: 'List one page of the orders held for the account owner\'s approval, newest first. effective_status is pending, approved, rejected, consumed, placed or failed, or expired once expires_at has passed. The owner decides in CPZAI: no tool here approves or rejects an order.',
     inputSchema: z.object({
-      status: z.enum(['pending', 'approved', 'rejected', 'consumed', 'placed', 'failed']).optional().describe('Stored status filter'),
+      status: z.enum(['pending', 'approved', 'rejected', 'consumed', 'placed', 'failed']).optional()
+        .describe('Filter by the stored status. A pending or approved row past its expires_at keeps that status and reads expired in effective_status.'),
       limit: pageLimit,
       offset: pageOffset,
     }),
@@ -230,27 +258,24 @@ export function registerTools(server: McpServer, req: Request) {
   }, async (args) => {
     const query: Record<string, string> = {};
     if (args.status) query.status = args.status;
-    if (args.limit !== undefined) query.limit = String(args.limit);
-    if (args.offset !== undefined) query.offset = String(args.offset);
+    if (args.limit) query.limit = String(args.limit);
+    if (args.offset) query.offset = String(args.offset);
     const result = await callRestApi({ method: 'GET', path: '/order-approvals', query, ...creds });
-    return formatResult(result);
+    return formatPage(result, { offset: args.offset, readWith: readApprovalWith });
   });
 
   server.registerTool('get_order_approval', {
     title: 'Get Order Approval',
-    description: 'Read one order approval by the approval_id from a pending_approval answer. When effective_status is approved, call place_order again with the same arguments plus approval_id; rejected or expired means no order will be placed for it.',
-    inputSchema: z.object({ id: identifier.describe('approval_id from place_order') }),
+    description: 'Read one order approval by the approval_id of a pending_approval answer. effective_status approved means place_order accepts this approval_id until expires_at. After rejected or expired nothing is placed for it. placed and failed carry the broker\'s answer in result.',
+    inputSchema: recordInput('The approval_id of a pending_approval answer, or an id from list_order_approvals'),
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
-  }, async (args) => {
-    const result = await callRestApi({ method: 'GET', path: `/order-approvals/${args.id}`, ...creds });
-    return formatResult(result);
-  });
+  }, async (args) => readRecord(args, readApprovalWith, () => callRestApi({ method: 'GET', path: `/order-approvals/${args.id}`, ...creds })));
 
   // ── Positions ───────────────────────────────────────────────
 
   server.registerTool('list_positions', {
     title: 'List Positions',
-    description: 'List one page of portfolio positions. Saxo Bank, tastytrade and Kalshi positions are read live from the broker; a broker that could not be read is named in account_errors, never returned as an empty book. Continue with offset until a short page is returned before concluding a portfolio review.',
+    description: 'List one page of portfolio positions. Saxo Bank, tastytrade and Kalshi positions are read live from the broker; a broker that could not be read is named in account_errors, never returned as an empty book. A page shorter than the requested limit is the last page.',
     inputSchema: z.object({
       account_id: z.string().optional(),
       broker: z.string().optional().describe('Filter by broker (for example tastytrade)'),
@@ -276,7 +301,7 @@ export function registerTools(server: McpServer, req: Request) {
     title: 'Sync Portfolio',
     description: 'Trigger a portfolio sync across all connected broker accounts.',
     inputSchema: z.object({}),
-    annotations: { readOnlyHint: false },
+    annotations: { readOnlyHint: false, destructiveHint: true },
   }, async () => {
     const result = await callRestApi({ method: 'POST', path: '/portfolio-sync', ...creds });
     return formatResult(result);
@@ -348,7 +373,7 @@ export function registerTools(server: McpServer, req: Request) {
     }),
     // Writes a credential, so it is explicitly not read-only and not
     // idempotent: a second call for the same provider is a 409, not a no-op.
-    annotations: { readOnlyHint: false, idempotentHint: false },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
   }, async (args) => {
     const result = await callRestApi({
       method: 'POST',
@@ -386,7 +411,7 @@ export function registerTools(server: McpServer, req: Request) {
 
   server.registerTool('get_bars', {
     title: 'Get Historical Bars',
-    description: 'Fetch historical OHLCV bars for one or more symbols. Supports intraday (1Min–4Hour) and daily/weekly/monthly timeframes over a date range — the historical data the real-time quote tool cannot provide.',
+    description: 'Fetch historical OHLCV bars for one or more symbols. Supports intraday (1Min–4Hour) and daily/weekly/monthly timeframes over a date range: the historical data the real-time quote tool cannot provide. A history too large for one answer is cut short with truncated set to true, and next_calls holds the arguments of the calls that return the rest.',
     inputSchema: z.object({
       symbols: symbols.describe('Ticker symbols (e.g. ["SOXX", "SOXL"])'),
       timeframe: z.enum(['1Min', '5Min', '15Min', '30Min', '1Hour', '2Hour', '4Hour', '1Day', '1Week', '1Month'])
@@ -414,7 +439,7 @@ export function registerTools(server: McpServer, req: Request) {
       },
       ...creds,
     });
-    return formatResult(result);
+    return formatBars(result, args);
   });
 
   // ── Risk ────────────────────────────────────────────────────
@@ -425,7 +450,7 @@ export function registerTools(server: McpServer, req: Request) {
     inputSchema: z.object({
       account_id: z.string().optional().describe('Compute for a specific account'),
     }),
-    annotations: { readOnlyHint: false },
+    annotations: { readOnlyHint: false, destructiveHint: true },
   }, async (args) => {
     const body: Record<string, unknown> = {};
     if (args.account_id) body.account_id = args.account_id;
@@ -435,7 +460,7 @@ export function registerTools(server: McpServer, req: Request) {
 
   server.registerTool('list_risk_snapshots', {
     title: 'List Risk Snapshots',
-    description: 'List historical risk snapshots.',
+    description: 'List historical risk snapshots, newest first. A page too large for one answer leaves out its largest fields, such as correlation matrices, and names them in omitted_fields on each row.',
     inputSchema: z.object({
       account_id: z.string().optional(),
       limit: pageLimit,
@@ -448,7 +473,7 @@ export function registerTools(server: McpServer, req: Request) {
     if (args.limit) query.limit = String(args.limit);
     if (args.offset !== undefined) query.offset = String(args.offset);
     const result = await callRestApi({ method: 'GET', path: '/risk-snapshots', query, ...creds });
-    return formatResult(result);
+    return formatPage(result, { offset: args.offset, readWith: readRiskWith });
   });
 
   // ── Execute Strategy ────────────────────────────────────────
@@ -460,7 +485,7 @@ export function registerTools(server: McpServer, req: Request) {
       strategy_id: identifier.describe('Strategy UUID to execute'),
       code: z.string().optional().describe('Optional Python code override'),
     }),
-    annotations: { destructiveHint: true, idempotentHint: false },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
   }, async (args) => {
     const result = await callRestApi({ method: 'POST', path: '/execute', body: args, ...creds });
     return formatResult(result);
@@ -495,7 +520,7 @@ export function registerTools(server: McpServer, req: Request) {
     title: 'Remove from Watchlist',
     description: 'Remove an entry from your watchlist by the id list_watchlist returned.',
     inputSchema: z.object({ id: identifier.describe('Watchlist entry UUID from list_watchlist') }),
-    annotations: { destructiveHint: true, idempotentHint: true },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
   }, async (args) => {
     const result = await callRestApi({ method: 'DELETE', path: `/watchlist/${args.id}`, ...creds });
     return formatResult(result);
@@ -564,7 +589,7 @@ export function registerTools(server: McpServer, req: Request) {
 
   server.registerTool('create_webhook', {
     title: 'Create Webhook',
-    description: 'Subscribe to platform events via webhook. Returns the signing secret (save it — shown once).',
+    description: 'Subscribe to CPZAI events via webhook. Returns the signing secret once, so save it.',
     inputSchema: z.object({
       url: z.string().url().refine(value => new URL(value).protocol === 'https:', 'Webhook endpoint must use HTTPS').describe('HTTPS endpoint to receive events'),
       events: z.array(z.enum([
@@ -576,7 +601,7 @@ export function registerTools(server: McpServer, req: Request) {
       ])).min(1).describe('Events to subscribe to'),
       description: z.string().optional(),
     }),
-    annotations: { readOnlyHint: false },
+    annotations: { readOnlyHint: false, destructiveHint: true },
   }, async (args) => {
     const result = await callRestApi({ method: 'POST', path: '/webhooks', body: args, ...creds });
     return formatResult(result);
@@ -586,7 +611,7 @@ export function registerTools(server: McpServer, req: Request) {
     title: 'Delete Webhook',
     description: 'Remove a webhook subscription.',
     inputSchema: z.object({ id: identifier.describe('Webhook UUID') }),
-    annotations: { destructiveHint: true },
+    annotations: { readOnlyHint: false, destructiveHint: true },
   }, async (args) => {
     const result = await callRestApi({ method: 'DELETE', path: `/webhooks/${args.id}`, ...creds });
     return formatResult(result);

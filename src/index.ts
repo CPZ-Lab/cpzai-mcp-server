@@ -3,7 +3,7 @@ import express from 'express';
 import { createMcpHandler } from '@modelcontextprotocol/server';
 import { extractCredentials } from './tools.js';
 import { createMcpServer } from './server.js';
-import { resolveScopes } from './scopes.js';
+import { checkCredential } from './scopes.js';
 import {
   getOAuthMetadata,
   getProtectedResourceMetadata,
@@ -11,11 +11,13 @@ import {
   createAuthCode,
   exchangeCode,
   refreshAccessToken,
+  refreshCredentials,
   isRedirectUriRegistered,
 } from './oauth.js';
 import { renderConsentPage } from './consent-page.js';
 import { renderPrivacyPolicy } from './privacy-page.js';
 import { callRestApi } from './api-client.js';
+import { registerBrandRoutes, SERVER_VERSION } from './brand.js';
 
 const PORT = parseInt(process.env.PORT || '3001', 10);
 
@@ -23,7 +25,7 @@ if (process.env.SENTRY_DSN) {
   Sentry.init({
     dsn: process.env.SENTRY_DSN,
     environment: process.env.NODE_ENV || 'production',
-    release: process.env.SENTRY_RELEASE || 'cpzai-mcp-server@1.4.0',
+    release: process.env.SENTRY_RELEASE || `cpzai-mcp-server@${SERVER_VERSION}`,
     tracesSampleRate: 0.2,
     profilesSampleRate: 0.1,
   });
@@ -42,8 +44,12 @@ function cors(_req: express.Request, res: express.Response, next: express.NextFu
 }
 
 app.get('/health', (_req, res) => {
-  res.json({ status: 'ok', service: 'cpzai-mcp-server', timestamp: new Date().toISOString() });
+  res.json({ status: 'ok', service: 'cpzai-mcp-server', version: SERVER_VERSION, timestamp: new Date().toISOString() });
 });
+
+// The connector's public face: root page, documentation and the icon paths a
+// client or favicon crawler probes when it draws this server in its UI.
+registerBrandRoutes(app);
 
 // Domain ownership proof for the MCP Registry (registry.modelcontextprotocol.io).
 // The registry fetches this file and verifies a signed timestamp against the
@@ -70,6 +76,12 @@ app.get(
     res.json(getProtectedResourceMetadata());
   },
 );
+// The order-free endpoint is its own protected resource: its metadata names
+// /mcp/research, because a client checks that the metadata names the URL it
+// connected to.
+app.get('/.well-known/oauth-protected-resource/mcp/research', cors, (_req, res) => {
+  res.json(getProtectedResourceMetadata('/mcp/research'));
+});
 
 app.options('/oauth/register', cors, (_req, res) => res.sendStatus(204));
 app.post('/oauth/register', cors, (req, res) => {
@@ -110,11 +122,12 @@ app.get('/oauth/authorize', (_req, res) => {
     state: q.state,
     codeChallenge: q.code_challenge,
     codeChallengeMethod: q.code_challenge_method,
+    resource: q.resource,
   }));
 });
 
 app.post('/oauth/authorize', async (req, res) => {
-  const { client_id, redirect_uri, state, code_challenge, code_challenge_method, api_key, api_secret } = req.body;
+  const { client_id, redirect_uri, state, code_challenge, code_challenge_method, resource, api_key, api_secret } = req.body;
 
   // Reject an unregistered redirect_uri BEFORE minting a code or redirecting.
   if (client_id && redirect_uri && !isRedirectUriRegistered(client_id, redirect_uri)) {
@@ -139,6 +152,7 @@ app.post('/oauth/authorize', async (req, res) => {
       state,
       codeChallenge: code_challenge,
       codeChallengeMethod: code_challenge_method,
+      resource,
       error: 'Please provide both your API key and secret.',
     }));
     return;
@@ -152,6 +166,7 @@ app.post('/oauth/authorize', async (req, res) => {
       state,
       codeChallenge: code_challenge,
       codeChallengeMethod: code_challenge_method,
+      resource,
       // Only 401/403 actually mean "bad key". Reporting every upstream failure
       // as a credential problem sent users hunting for a key that was fine
       // while the real fault (a 404 from a misconfigured API base URL) stayed
@@ -178,7 +193,7 @@ app.post('/oauth/authorize', async (req, res) => {
 });
 
 app.options('/oauth/token', cors, (_req, res) => res.sendStatus(204));
-app.post('/oauth/token', cors, (req, res) => {
+app.post('/oauth/token', cors, async (req, res) => {
   const { grant_type, code, client_id, redirect_uri, code_verifier, client_secret } = req.body;
   // Support HTTP Basic client auth (client_secret_basic) in addition to _post.
   let basicSecret: string | undefined;
@@ -206,6 +221,19 @@ app.post('/oauth/token', cors, (req, res) => {
     );
     if (!refreshed) {
       res.status(400).json({ error: 'invalid_grant' });
+      return;
+    }
+    // A refresh token outlives the key it carries: the key can be revoked in
+    // Settings, or replaced by a later sign-in. Refreshing it anyway hands the
+    // client a token that fails on every call while it shows as connected.
+    // invalid_grant is what makes a client start a fresh sign-in.
+    const sealed = refreshCredentials(presentedRefresh);
+    const check = sealed ? await checkCredential(sealed.apiKey, sealed.apiSecret) : { status: 'unknown' as const };
+    if (check.status === 'rejected') {
+      res.status(400).json({
+        error: 'invalid_grant',
+        error_description: 'The CPZAI key behind this sign-in was revoked or replaced. Sign in again.',
+      });
       return;
     }
     res.json(refreshed);
@@ -402,13 +430,32 @@ function requestsToolList(body: unknown): boolean {
   return messages.some(message => (message as { method?: unknown } | null)?.method === 'tools/list');
 }
 
-app.options(['/mcp', '/mcp/compact'], cors, (_req, res) => res.sendStatus(204));
+/**
+ * The three MCP endpoints. /mcp advertises every tool; /mcp/compact hands most
+ * reads to search_tools/call_tool; /mcp/research is /mcp without the tools
+ * that send orders (ORDER_TOOLS), and is the address the Claude connector
+ * directory lists.
+ */
+const MCP_PATHS = ['/mcp', '/mcp/compact', '/mcp/research'];
+
+function endpointFor(path: string) {
+  return {
+    mode: path === '/mcp/compact' ? 'compact' as const : 'full' as const,
+    orders: path !== '/mcp/research',
+    resourceMetadata: path === '/mcp/research'
+      ? '/.well-known/oauth-protected-resource/mcp/research'
+      : '/.well-known/oauth-protected-resource',
+  };
+}
+
+app.options(MCP_PATHS, cors, (_req, res) => res.sendStatus(204));
 
 // Two paths, one handler. /mcp/compact advertises a small surface and hands
 // the rest to search_tools/call_tool; /mcp advertises everything. The mode is
 // the URL rather than a header so that a client's cached tool list can never
 // belong to a different surface than the one it is calling.
-app.post(['/mcp', '/mcp/compact'], cors, async (req, res, next) => {
+app.post(MCP_PATHS, cors, async (req, res, next) => {
+  const endpoint = endpointFor(req.path);
   // Challenge unauthenticated requests at the HTTP layer (MCP auth spec).
   // Returning 200 with in-band tool errors — the old behavior — meant OAuth-
   // capable clients never learned they should authenticate, so the only way
@@ -419,7 +466,7 @@ app.post(['/mcp', '/mcp/compact'], cors, async (req, res, next) => {
       .status(401)
       .set(
         'WWW-Authenticate',
-        `Bearer realm="CPZAI MCP", resource_metadata="${process.env.MCP_BASE_URL || 'https://mcp.cpz-lab.com'}/.well-known/oauth-protected-resource"`,
+        `Bearer realm="CPZAI MCP", resource_metadata="${process.env.MCP_BASE_URL || 'https://mcp.cpz-lab.com'}${endpoint.resourceMetadata}"`,
       )
       .set('Access-Control-Expose-Headers', 'WWW-Authenticate')
       .json({
@@ -430,20 +477,41 @@ app.post(['/mcp', '/mcp/compact'], cors, async (req, res, next) => {
     return;
   }
 
-  // Scopes are looked up only for discovery. A tools/call already carries its
-  // own enforcement downstream, and adding a /me round trip to the order path
-  // would buy nothing but latency. The lookup is cached per credential.
-  const scopes = requestsToolList(req.body)
-    ? await resolveScopes(creds.apiKey, creds.apiSecret, typeof req.headers['x-request-id'] === 'string' ? req.headers['x-request-id'] : undefined)
-    : null;
+  // Is the credential still good? A key revoked in Settings, or replaced by a
+  // later sign-in, fails every call. Answering those calls with in-band tool
+  // errors left clients showing the connection as working; a 401 with
+  // error="invalid_token" makes them refresh and then sign in again. The /me
+  // lookup is cached per credential (60 s, 30 s once rejected), so a busy
+  // client pays at most one round trip a minute. A lookup that merely fails
+  // (timeout, 5xx) is not evidence against the key: the request carries on
+  // and the REST API decides, as before.
+  const requestId = typeof req.headers['x-request-id'] === 'string' ? req.headers['x-request-id'] : undefined;
+  const credential = await checkCredential(creds.apiKey, creds.apiSecret, requestId);
+  if (credential.status === 'rejected') {
+    const description = 'The CPZAI key behind this sign-in was revoked or replaced. Sign in again.';
+    res
+      .status(401)
+      .set(
+        'WWW-Authenticate',
+        `Bearer realm="CPZAI MCP", error="invalid_token", error_description="${description}", resource_metadata="${process.env.MCP_BASE_URL || 'https://mcp.cpz-lab.com'}${endpoint.resourceMetadata}"`,
+      )
+      .set('Access-Control-Expose-Headers', 'WWW-Authenticate')
+      .json({ error: 'invalid_token', error_description: description });
+    return;
+  }
 
-  const mode = req.path === '/mcp/compact' ? 'compact' : 'full';
+  // Scopes shape discovery only. A tools/call carries its own enforcement
+  // downstream, so filtering it here would only turn a clear 403 into a
+  // missing tool.
+  const held = credential.status === 'valid' ? credential.scopes : null;
+  const scopes = requestsToolList(req.body) ? held : null;
+  const brief = held?.has('trading_brief') ?? false;
 
   // `legacy: 'stateless'` is what lets one endpoint answer both eras: a
   // 2026-07-28 client gets the modern path (server/discover, cacheable list
   // results, no handshake), and an initialize-based client on 2025-11-25 or
   // 2025-06-18 is served exactly as before.
-  const handler = createMcpHandler(() => createMcpServer(req, { mode, scopes }), {
+  const handler = createMcpHandler(() => createMcpServer(req, { mode: endpoint.mode, scopes, orders: endpoint.orders, brief }), {
     legacy: 'stateless',
     onerror: error => console.error('[mcp] handler error', {
       message: error.message,
@@ -461,11 +529,11 @@ app.post(['/mcp', '/mcp/compact'], cors, async (req, res, next) => {
   }
 });
 
-app.get(['/mcp', '/mcp/compact'], cors, async (_req, res) => {
+app.get(MCP_PATHS, cors, async (_req, res) => {
   res.writeHead(405).end(JSON.stringify({ error: 'Method not allowed. Use POST for Streamable HTTP.' }));
 });
 
-app.delete(['/mcp', '/mcp/compact'], cors, async (_req, res) => {
+app.delete(MCP_PATHS, cors, async (_req, res) => {
   res.writeHead(405).end(JSON.stringify({ error: 'Method not allowed. Sessions are stateless.' }));
 });
 

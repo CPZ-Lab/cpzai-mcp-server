@@ -54,7 +54,7 @@ describe('the 2026-07-28 revision', () => {
     const { result, error } = await send('tools/list');
     expect(error).toBeUndefined();
     expect(result.resultType).toBe('complete');
-    expect(result.tools).toHaveLength(41);
+    expect(result.tools).toHaveLength(42);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -74,14 +74,26 @@ describe('the 2026-07-28 revision', () => {
     expect(result.instructions).toContain('CPZAI provides user-scoped trading');
   });
 
+  it.each<[string, ServerOptions]>([['/mcp', {}], ['/mcp/compact', { mode: 'compact' }], ['/mcp/research', { orders: false }]])(
+    'says when CPZAI is relevant before anything else on %s', async (_path, options) => {
+      const { result } = await send('server/discover', {}, options);
+      // ChatGPT asks for the important part in the first 512 characters.
+      const opening = result.instructions.slice(0, 512);
+      expect(opening).toContain("this customer's own trading account and research");
+      expect(opening).toContain('It is relevant when they ask about their own trading');
+      expect(opening).toContain('what they have already built and tested.');
+    },
+  );
+
   it('describes the compact surface in its own discover response', async () => {
     const { result } = await send('server/discover', {}, { mode: 'compact' });
     expect(result.instructions).toContain('call_tool dispatches read-only tools only');
     const list = await send('tools/list', {}, { mode: 'compact' });
     expect(list.result.tools.map((tool: { name: string }) => tool.name)).toContain('search_tools');
     // add_to_watchlist and remove_from_watchlist change state, so compact mode
-    // advertises them under their own names.
-    expect(list.result.tools).toHaveLength(18);
+    // advertises them under their own names. get_trading_brief is one of the
+    // everyday reads kept in view.
+    expect(list.result.tools).toHaveLength(19);
   });
 
   it('applies scope filtering on the modern path too', async () => {

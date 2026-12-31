@@ -59,14 +59,17 @@ function ctEq(a: string, b: string): boolean {
  * discover the authorization server from this document after receiving a 401
  * challenge on /mcp — without it, the OAuth flow never starts.
  */
-export function getProtectedResourceMetadata() {
+export function getProtectedResourceMetadata(path = '/mcp') {
   return {
-    resource: `${BASE_URL}/mcp`,
+    // Must equal the URL the client connected to, path included: a client
+    // rejects metadata whose resource names a different server.
+    resource: `${BASE_URL}${path}`,
     authorization_servers: [BASE_URL],
     scopes_supported: ['read', 'write', 'trade'],
     bearer_methods_supported: ['header'],
-    resource_name: 'CPZAI MCP Server',
-    resource_documentation: 'https://ai.cpz-lab.com',
+    resource_name: 'CPZAI',
+    resource_documentation: `${BASE_URL}/docs`,
+    resource_policy_uri: `${BASE_URL}/privacy`,
   };
 }
 
@@ -81,6 +84,8 @@ export function getOAuthMetadata() {
     token_endpoint_auth_methods_supported: ['client_secret_post', 'client_secret_basic', 'none'],
     code_challenge_methods_supported: ['S256'],
     scopes_supported: ['read', 'write', 'trade'],
+    service_documentation: `${BASE_URL}/docs`,
+    op_policy_uri: `${BASE_URL}/privacy`,
   };
 }
 
@@ -325,11 +330,10 @@ function unsealRefreshToken(token: string): RefreshPayload | null {
  * because the refresh token itself is the secret in that flow. The binding to
  * `c` is what stops that token being useful anywhere else.
  *
- * The refresh does NOT re-validate the underlying API key against the database.
- * It does not need to: the sealed credentials are handed to `rest-api` on the
- * next call, which validates the key, checks it is still approved, and runs the
- * billing gate. A revoked key therefore stops working on the next request
- * regardless of how fresh the bearer around it is.
+ * This function does not check the underlying API key; the /oauth/token route
+ * does, through refreshCredentials and the REST API, and answers invalid_grant
+ * when the key was revoked. Without that a client would keep refreshing a
+ * sign-in whose key is dead and never ask its user to sign in again.
  */
 export function refreshAccessToken(
   refreshToken: string,
@@ -353,6 +357,16 @@ export function refreshAccessToken(
   }
 
   return issueTokens(payload.k, payload.s, clientId);
+}
+
+/**
+ * The credentials sealed inside a refresh token, for the route to check the
+ * key behind it. Null for anything unsealRefreshToken rejects. Call it only
+ * after refreshAccessToken accepted the token for this client.
+ */
+export function refreshCredentials(refreshToken: string): { apiKey: string; apiSecret: string } | null {
+  const payload = unsealRefreshToken(refreshToken);
+  return payload ? { apiKey: payload.k, apiSecret: payload.s } : null;
 }
 
 /** Encrypt credentials into a self-contained bearer token (AES-256-GCM). */

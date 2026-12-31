@@ -174,7 +174,7 @@ function configProblem(id: string, role: 'overlay' | 'alpha', policy: Policy | u
 export function registerOverlayTools(server: McpServer, creds: Credentials) {
   server.registerTool('get_overlay_exposure', {
     title: 'Get Overlay Exposure',
-    description: 'Resolve one overlay strategy\'s hedge: what its targets (strategies or broker accounts) carry, what the overlay itself holds, the combined book, and how far the hedge is from policy (objective, target ratio, tolerance band, current ratio, drift, advisory suggested order), plus hedge effectiveness and base/overlay/combined P&L. When complete is false a price or price history is missing: the hedge ratio and suggested order are withheld (null), never estimated, and no hedge should be sized from the result. Read-only; places no order. Requires the strategies scope.',
+    description: 'Resolve one overlay strategy\'s hedge: what its targets (strategies or broker accounts) carry, what the overlay itself holds, the combined book, and how far the hedge is from policy (objective, target ratio, tolerance band, current ratio, drift, advisory suggested order), plus hedge effectiveness and base/overlay/combined P&L. When complete is false a price or price history is missing: the hedge ratio and suggested order are withheld (null) and never estimated. Read-only; places no order. Requires the strategies scope.',
     inputSchema: z.object({
       strategy_id: strategyId.describe('Overlay strategy UUID, from list_overlays or list_strategies.'),
     }),
@@ -223,7 +223,7 @@ export function registerOverlayTools(server: McpServer, creds: Credentials) {
 
   server.registerTool('list_overlays', {
     title: 'List Overlays',
-    description: 'List your overlay strategies with their full configuration: policy (objective, hedge ratio, tolerance band, hedge instruments, benchmark, rebalance trigger, notes) and targets (strategies or broker accounts, with weights). configured is true when an overlay has a policy and at least one target. One read, no market data; for hedge status and drift use get_overlay_exposure. The platform returns at most 200 overlays, ordered by title; truncated says whether more exist. Requires the strategies scope.',
+    description: 'List your overlay strategies with their full configuration: policy (objective, hedge ratio, tolerance band, hedge instruments, benchmark, rebalance trigger, notes) and targets (strategies or broker accounts, with weights). configured is true when an overlay has a policy and at least one target. One read, no market data; hedge status and drift come from get_overlay_exposure. The platform returns at most 200 overlays, ordered by title; truncated says whether more exist. Requires the strategies scope.',
     inputSchema: z.object({}),
     annotations: readOnlyAnnotations,
   }, async () => {
@@ -252,7 +252,7 @@ export function registerOverlayTools(server: McpServer, creds: Credentials) {
 
   server.registerTool('configure_overlay', {
     title: 'Configure Overlay',
-    description: 'Make a strategy an overlay, or change or remove its overlay configuration, in one atomic write. role overlay needs a policy and at least one target, and REPLACES the whole policy and target list: policy fields you omit take their defaults (hedge_ratio 1, tolerance_band 0.1, rebalance_trigger band, no hedge instruments, no notes) and targets you do not list are removed, so read list_overlays first when changing one field. role alpha removes the policy and targets and makes it an ordinary strategy again. Becoming an overlay turns short selling on for the strategy. Places no order, but changes what the overlay hedges from its next run. Requires the strategies scope.',
+    description: 'Make a strategy an overlay, or change or remove its overlay configuration, in one atomic write. role overlay needs a policy and at least one target, and REPLACES the whole policy and target list: policy fields you omit take their defaults (hedge_ratio 1, tolerance_band 0.1, rebalance_trigger band, no hedge instruments, no notes) and targets you do not list are removed. list_overlays returns the current configuration. role alpha removes the policy and targets and makes it an ordinary strategy again. Becoming an overlay turns short selling on for the strategy. Places no order, but changes what the overlay hedges from its next run. Requires the strategies scope.',
     inputSchema: z.object({
       strategy_id: strategyId.describe('Strategy UUID to configure, from list_strategies or list_overlays.'),
       role: z.enum(['overlay', 'alpha']).describe('overlay to set a policy and targets; alpha to remove them.'),

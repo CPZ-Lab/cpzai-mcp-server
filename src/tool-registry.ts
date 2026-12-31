@@ -28,6 +28,7 @@ export interface CapturedToolConfig {
   inputSchema?: ZodType;
   outputSchema?: ZodType;
   annotations?: ToolAnnotations;
+  _meta?: Record<string, unknown>;
 }
 
 export type ToolHandler = (
@@ -68,13 +69,31 @@ export function withOutputSchema(tool: CapturedTool): CapturedToolConfig {
   return outputSchema ? { ...tool.config, outputSchema } : tool.config;
 }
 
+/**
+ * The tool's title copied into annotations.title as well. MCP has both; the
+ * Claude connector directory reads annotations.title and flags every tool
+ * without one, while other clients read the top-level title. One source.
+ */
+export function withAnnotationTitle(config: CapturedToolConfig): CapturedToolConfig {
+  if (!config.title || config.annotations?.title) return config;
+  return { ...config, annotations: { ...config.annotations, title: config.title } };
+}
+
 /** Replay captured tools onto a real server, in capture order. */
 export function advertise(server: McpServer, tools: CapturedTool[]) {
   for (const tool of tools) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (server as any).registerTool(tool.name, withOutputSchema(tool), tool.handler);
+    (server as any).registerTool(tool.name, withAnnotationTitle(withOutputSchema(tool)), tool.handler);
   }
 }
+
+/**
+ * Tools that send an order to a broker, directly or by running strategy code
+ * that can. The order-free endpoint (/mcp/research) leaves these out, which is
+ * what lets CPZAI be listed in a connector directory whose policy excludes
+ * software that moves financial assets on a user's behalf.
+ */
+export const ORDER_TOOLS: ReadonlySet<string> = new Set(['place_order', 'execute_strategy']);
 
 export function isReadOnly(tool: CapturedTool): boolean {
   return tool.config.annotations?.readOnlyHint === true;
@@ -152,6 +171,7 @@ const CATEGORY_BY_TOOL: Record<string, ToolCategory> = {
   list_journal_entries: 'middle-office',
   list_fund_periods: 'middle-office',
   get_profile: 'profile',
+  get_trading_brief: 'profile',
 };
 
 export function categoryOf(name: string): ToolCategory | undefined {
